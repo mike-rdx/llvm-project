@@ -1723,6 +1723,32 @@ struct FormatStyle {
   /// \version 16
   AttributeBreakingStyle BreakAfterAttributes;
 
+  /// Different ways to break after the opening parenthesis of a function
+  /// declaration's parameter list.
+  enum FunctionDeclarationOpenParenBreakStyle : int8_t {
+    /// Do not force a line break after the opening parenthesis.
+    BAFDOP_Never,
+    /// If a function declaration or definition with parameters does not fit
+    /// on the current line, force a line break after the opening parenthesis
+    /// of its parameter list. Measured is the line through the end of the
+    /// declaration: the ``;``, the constructor initializer colon, or the last
+    /// token before the function body or a requires clause. Comments after
+    /// the parameter list do not count; empty parameter lists (``()``,
+    /// ``(void)``) are never broken. Everything after the break is laid out
+    /// as usual, so a trailing return type stays with the closing parenthesis
+    /// when the rest fits:
+    /// \code
+    ///    static auto splitIntoHorizonsAndVelocityParts(
+    ///        const QString &token) -> std::pair<QStringList, QString>;
+    /// \endcode
+    BAFDOP_IfOverLimit,
+  };
+
+  /// The way to break after the opening parenthesis of a function
+  /// declaration's parameter list.
+  /// \version 21
+  FunctionDeclarationOpenParenBreakStyle BreakAfterFunctionDeclarationOpenParen;
+
   /// The function declaration return type breaking style to use.
   /// \version 19
   ReturnTypeBreakingStyle BreakAfterReturnType;
@@ -5576,6 +5602,8 @@ struct FormatStyle {
            BreakAdjacentStringLiterals == R.BreakAdjacentStringLiterals &&
            BreakAfterAssignment == R.BreakAfterAssignment &&
            BreakAfterAttributes == R.BreakAfterAttributes &&
+           BreakAfterFunctionDeclarationOpenParen ==
+               R.BreakAfterFunctionDeclarationOpenParen &&
            BreakAfterJavaFieldAnnotations == R.BreakAfterJavaFieldAnnotations &&
            BreakAfterReturnType == R.BreakAfterReturnType &&
            BreakArrays == R.BreakArrays &&

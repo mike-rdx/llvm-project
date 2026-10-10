@@ -30244,6 +30244,107 @@ TEST_F(FormatTest, KeepSpaceBeforeFunctionDeclarationParens) {
                Input, Style);
 }
 
+TEST_F(FormatTest, BreakAfterFunctionDeclarationOpenParen) {
+  FormatStyle Style = getLLVMStyleWithColumns(45);
+  EXPECT_EQ(Style.BreakAfterFunctionDeclarationOpenParen,
+            FormatStyle::BAFDOP_Never);
+  verifyFormat("void processItems(const Items &items,\n"
+               "                  int count);",
+               Style);
+
+  Style.BreakAfterFunctionDeclarationOpenParen =
+      FormatStyle::BAFDOP_IfOverLimit;
+  // Declarations and definitions that don't fit break after "(".
+  verifyFormat("void processItems(\n"
+               "    const Items &items, int count);",
+               Style);
+  verifyFormat("Maker::Maker(\n"
+               "    const QString &first,\n"
+               "    const QString &second)\n"
+               "    : m_first(first) {}",
+               Style);
+  verifyFormat("void Maker::process(\n"
+               "    const Items &items, int n) {\n"
+               "  call(first_argument, second_argument,\n"
+               "       third);\n"
+               "}",
+               Style);
+  verifyFormat("bool operator==(\n"
+               "    const VeryLongTypeName &other) const;",
+               Style);
+  // A line break inside the parameter list counts as not fitting.
+  verifyFormat("void processWithComment(\n"
+               "    int x, // first\n"
+               "    int y);",
+               "void processWithComment(int x, // first\n"
+               "                        int y);",
+               Style);
+
+  // Not affected: declarations that fit, empty parameter lists, trailing
+  // comments, requires clauses, several variables, preprocessor lines.
+  verifyFormat("void shortFunction(int x);", Style);
+  verifyFormat("void emptyParameterListFunction();", Style);
+  verifyFormat("void voidParameterListFunctionName(void);", Style);
+  verifyFormat("void f(int x); // a long trailing comment\n"
+               "               // past the column limit",
+               "void f(int x); // a long trailing comment past the column "
+               "limit",
+               Style);
+  verifyFormat("template <typename T>\n"
+               "void processRequires(const T &item)\n"
+               "  requires(Sized<T>);",
+               Style);
+  verifyFormat("int value(new_value_first),\n"
+               "    other(new_value_second);",
+               Style);
+  FormatStyle NeverStyle = Style;
+  NeverStyle.BreakAfterFunctionDeclarationOpenParen =
+      FormatStyle::BAFDOP_Never;
+  constexpr StringRef Pragma =
+      "#pragma omp simd aligned(first_pointer, second_pointer : alignment)";
+  EXPECT_EQ(format(Pragma, NeverStyle), format(Pragma, Style));
+
+  // A trailing return type stays with ")" when the rest fits.
+  Style.ColumnLimit = 50;
+  verifyFormat("auto splitIntoParts(\n"
+               "    const QString &token) -> std::pair<int, int>;",
+               "auto splitIntoParts(const QString &token) -> std::pair<int, "
+               "int>;",
+               Style);
+  verifyFormat("auto findParts(\n"
+               "    const QString &token) const\n"
+               "    -> std::pair<int, int>;",
+               Style);
+
+  // A lambda body in a default argument counts: wrapped or with a comment it
+  // doesn't fit, on one line it counts with its width. The function body
+  // doesn't count.
+  verifyFormat("void process(\n"
+               "    int value = [] {\n"
+               "      return someVeryLongValueName +\n"
+               "             anotherVeryLongValueName;\n"
+               "    }());",
+               "void process(int value = [] { return someVeryLongValueName + "
+               "anotherVeryLongValueName; }());",
+               Style);
+  verifyFormat("void process(\n"
+               "    int value = [] {\n"
+               "      // comment\n"
+               "      return x;\n"
+               "    }());",
+               "void process(int value = [] {\n"
+               "  // comment\n"
+               "  return x; }());",
+               Style);
+  verifyFormat("void process(int value = [] { return x; }());", Style);
+  verifyFormat("void processItems(int count) {\n"
+               "  call(first_argument, second_argument,\n"
+               "       third_argument_name);\n"
+               "  return;\n"
+               "}",
+               Style);
+}
+
 TEST_F(FormatTest, RemoveEmptyLinesInUnwrappedLines) {
   auto Style = getLLVMStyle();
   Style.RemoveEmptyLinesInUnwrappedLines = true;

@@ -124,6 +124,17 @@ struct ScalarEnumerationTraits<FormatStyle::BreakAfterAssignmentStyle> {
 };
 
 template <>
+struct ScalarEnumerationTraits<
+    FormatStyle::FunctionDeclarationOpenParenBreakStyle> {
+  static void
+  enumeration(IO &IO,
+              FormatStyle::FunctionDeclarationOpenParenBreakStyle &Value) {
+    IO.enumCase(Value, "Never", FormatStyle::BAFDOP_Never);
+    IO.enumCase(Value, "IfOverLimit", FormatStyle::BAFDOP_IfOverLimit);
+  }
+};
+
+template <>
 struct ScalarEnumerationTraits<FormatStyle::ArrayInitializerAlignmentStyle> {
   static void enumeration(IO &IO,
                           FormatStyle::ArrayInitializerAlignmentStyle &Value) {
@@ -1124,6 +1135,8 @@ template <> struct MappingTraits<FormatStyle> {
                    Style.BreakAdjacentStringLiterals);
     IO.mapOptional("BreakAfterAssignment", Style.BreakAfterAssignment);
     IO.mapOptional("BreakAfterAttributes", Style.BreakAfterAttributes);
+    IO.mapOptional("BreakAfterFunctionDeclarationOpenParen",
+                   Style.BreakAfterFunctionDeclarationOpenParen);
     IO.mapOptional("BreakAfterJavaFieldAnnotations",
                    Style.BreakAfterJavaFieldAnnotations);
     IO.mapOptional("BreakAfterReturnType", Style.BreakAfterReturnType);
@@ -1665,6 +1678,7 @@ FormatStyle getLLVMStyle(FormatStyle::LanguageKind Language) {
   LLVMStyle.BreakAdjacentStringLiterals = true;
   LLVMStyle.BreakAfterAssignment = FormatStyle::BAAS_Never;
   LLVMStyle.BreakAfterAttributes = FormatStyle::ABS_Leave;
+  LLVMStyle.BreakAfterFunctionDeclarationOpenParen = FormatStyle::BAFDOP_Never;
   LLVMStyle.BreakAfterJavaFieldAnnotations = false;
   LLVMStyle.BreakAfterReturnType = FormatStyle::RTBS_None;
   LLVMStyle.BreakArrays = true;

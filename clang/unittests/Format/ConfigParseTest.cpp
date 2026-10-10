@@ -1166,6 +1166,15 @@ TEST(ConfigParseTest, ParsesConfiguration) {
   CHECK_PARSE("BreakAfterAssignment: IfOverLimit", BreakAfterAssignment,
               FormatStyle::BAAS_IfOverLimit);
 
+  Style.BreakAfterFunctionDeclarationOpenParen =
+      FormatStyle::BAFDOP_IfOverLimit;
+  CHECK_PARSE("BreakAfterFunctionDeclarationOpenParen: Never",
+              BreakAfterFunctionDeclarationOpenParen,
+              FormatStyle::BAFDOP_Never);
+  CHECK_PARSE("BreakAfterFunctionDeclarationOpenParen: IfOverLimit",
+              BreakAfterFunctionDeclarationOpenParen,
+              FormatStyle::BAFDOP_IfOverLimit);
+
   Style.LambdaHeaderOnStatementLine = FormatStyle::LHSL_IfFitsAlways;
   CHECK_PARSE("LambdaHeaderOnStatementLine: Never", LambdaHeaderOnStatementLine,
               FormatStyle::LHSL_Never);

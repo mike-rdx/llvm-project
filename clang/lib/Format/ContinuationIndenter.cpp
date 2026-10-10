@@ -369,6 +369,98 @@ static unsigned getJoinedLength(const FormatToken &First,
   return UINT_MAX;
 }
 
+// Whether BreakAfterFunctionDeclarationOpenParen forces a line break before
+// State.NextToken, the first parameter of a function declaration or definition
+// that doesn't fit on the current line. The line is measured through the end
+// of the declaration: the ";", the constructor initializer colon (when it stays
+// on the line), or the last token before the function body or a requires
+// clause. Comments after the parameter list and trailing comments don't count;
+// a line break the declaration must have anyway (e.g. after a "//" comment
+// inside the parameter list, or in a lambda body in a default argument) counts
+// as not fitting.
+static bool mustBreakAfterFunctionDeclarationOpenParen(const LineState &State,
+                                                       const FormatStyle &Style,
+                                                       unsigned ColumnLimit) {
+  if (Style.BreakAfterFunctionDeclarationOpenParen !=
+          FormatStyle::BAFDOP_IfOverLimit ||
+      Style.ColumnLimit == 0) {
+    return false;
+  }
+
+  const FormatToken &Current = *State.NextToken;
+  const FormatToken *LParen = Current.Previous;
+  if (!LParen || !LParen->isOneOf(TT_FunctionDeclarationLParen,
+                                  TT_OverloadedOperatorLParen)) {
+    return false;
+  }
+  if (LParen->is(TT_OverloadedOperatorLParen) && !State.Line->MightBeFunctionDecl)
+    return false;
+  // E.g. "#pragma omp simd aligned(...)" looks like a declaration.
+  if (State.Line->First->is(tok::hash))
+    return false;
+  // Not a parameter list: a macro around the function name
+  // ("void API(name)(int x);") or a declaration of several variables with
+  // direct initialization ("T a(x), b(y);").
+  if (LParen->MatchingParen && LParen->MatchingParen->Next &&
+      LParen->MatchingParen->Next->isOneOf(tok::l_paren, tok::comma)) {
+    return false;
+  }
+  // An empty parameter list: "()" or "(void)".
+  if (Current.is(tok::r_paren) ||
+      (Current.is(tok::kw_void) && Current.Next &&
+       Current.Next->is(tok::r_paren))) {
+    return false;
+  }
+  if (!Current.CanBreakBefore ||
+      State.NoLineBreak || State.Stack.back().NoLineBreak) {
+    return false;
+  }
+
+  unsigned Column = State.Column;
+  for (const FormatToken *Tok = &Current; Tok; Tok = Tok->Next) {
+    if (Tok->is(tok::l_brace) && Tok->NestingLevel <= LParen->NestingLevel)
+      return Column > ColumnLimit;
+    // Any colon after the parameter list ends the declaration's line, also
+    // one not recognized as a constructor initializer colon (e.g. after an
+    // unknown macro: "A(int x) Q_DECL_NOTHROW : m_x(x)").
+    if (Tok->is(tok::colon) && Tok->NestingLevel <= LParen->NestingLevel) {
+      if (Tok->is(TT_CtorInitializerColon) &&
+          Style.BreakConstructorInitializers == FormatStyle::BCIS_AfterColon) {
+        Column += Tok->SpacesRequiredBefore + Tok->ColumnWidth;
+      }
+      return Column > ColumnLimit;
+    }
+    // A requires clause goes on a line of its own anyway.
+    if (Tok->is(tok::kw_requires) && Tok->NestingLevel <= LParen->NestingLevel)
+      return Column > ColumnLimit;
+    if (Tok->is(tok::comment) &&
+        (!Tok->Next || Tok->Next->MustBreakBefore ||
+         Tok->NestingLevel <= LParen->NestingLevel)) {
+      continue;
+    }
+    if (Tok != &Current && Tok->MustBreakBefore)
+      return true;
+    Column += Tok->SpacesRequiredBefore + Tok->ColumnWidth;
+    if (Tok->is(tok::semi))
+      return Column > ColumnLimit;
+    // A child block inside the parameter list, e.g. the body of a lambda in a
+    // default argument: one that spans several lines or ends with a comment
+    // doesn't fit, a single line counts with its width.
+    if (!Tok->Children.empty()) {
+      if (Tok->Children.size() > 1)
+        return true;
+      const AnnotatedLine &Child = *Tok->Children[0];
+      if (Child.Last->is(tok::comment))
+        return true;
+      const unsigned ChildLength = getJoinedLength(*Child.First, *Child.Last);
+      if (ChildLength == UINT_MAX)
+        return true;
+      Column += 1 + ChildLength;
+    }
+  }
+  return Column > ColumnLimit;
+}
+
 // Returns the opening brace of the lambda that LambdaHeaderOnStatementLine
 // applies to, or nullptr. The lambda must have a non-empty body and be the
 // last argument of a call that ends the statement (for IfFitsOnAssignment, a
@@ -791,6 +883,10 @@ bool ContinuationIndenter::mustBreak(const LineState &State) {
   }
   if (mustBreakAfterAssignment(State, Style, getColumnLimit(State)))
     return true;
+  if (mustBreakAfterFunctionDeclarationOpenParen(State, Style,
+                                                 getColumnLimit(State))) {
+    return true;
+  }
   if (CurrentState.BreakBeforeClosingBrace &&
       (Current.closesBlockOrBlockTypeList(Style) ||
        (Current.is(tok::r_brace) && Current.MatchingParen &&

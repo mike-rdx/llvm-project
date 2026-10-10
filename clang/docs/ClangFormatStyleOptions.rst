@@ -2748,6 +2748,35 @@ the configuration (without a prefix: ``Auto``).
 
 
 
+.. _BreakAfterFunctionDeclarationOpenParen:
+
+**BreakAfterFunctionDeclarationOpenParen** (``FunctionDeclarationOpenParenBreakStyle``) :versionbadge:`clang-format 21` :ref:`¶ <BreakAfterFunctionDeclarationOpenParen>`
+  The way to break after the opening parenthesis of a function
+  declaration's parameter list.
+
+  Possible values:
+
+  * ``BAFDOP_Never`` (in configuration: ``Never``)
+    Do not force a line break after the opening parenthesis.
+
+  * ``BAFDOP_IfOverLimit`` (in configuration: ``IfOverLimit``)
+    If a function declaration or definition with parameters does not fit
+    on the current line, force a line break after the opening parenthesis
+    of its parameter list. Measured is the line through the end of the
+    declaration: the ``;``, the constructor initializer colon, or the last
+    token before the function body or a requires clause. Comments after
+    the parameter list do not count; empty parameter lists (``()``,
+    ``(void)``) are never broken. Everything after the break is laid out
+    as usual, so a trailing return type stays with the closing parenthesis
+    when the rest fits:
+
+    .. code-block:: c++
+
+       static auto splitIntoHorizonsAndVelocityParts(
+           const QString &token) -> std::pair<QStringList, QString>;
+
+
+
 .. _BreakAfterJavaFieldAnnotations:
 
 **BreakAfterJavaFieldAnnotations** (``Boolean``) :versionbadge:`clang-format 3.8` :ref:`¶ <BreakAfterJavaFieldAnnotations>`

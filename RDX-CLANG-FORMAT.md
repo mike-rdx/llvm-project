@@ -1,7 +1,7 @@
 # rdx clang-format
 
 This fork of [llvm/llvm-project](https://github.com/llvm/llvm-project) carries a modified
-clang-format for the rdx code base. It adds four style options that the rdx coding rules need and
+clang-format for the rdx code base. It adds five style options that the rdx coding rules need and
 that upstream clang-format does not have, plus one backported upstream change, which the fork
 extends with a `WithoutName` sub-option and lambda return types.
 
@@ -35,6 +35,7 @@ Commits on `backport-pr-169160` on top of `llvmorg-21.1.8`:
 | `c4d31089` | `[clang-format] Treat type aliases and arrays of pointers as WithoutName, but not ref-qualifiers` |
 | `5a9c8798` | `[clang-format] Add KeepBinaryOperatorLineBreaks style option` |
 | `7297c068` | `[clang-format] Add KeepSpaceBeforeFunctionDeclarationParens style option` |
+| `9d4a8d9d` | `[clang-format] Add BreakAfterFunctionDeclarationOpenParen style option` |
 
 ## New options
 
@@ -258,6 +259,52 @@ void Dialog::refresh();                     void Dialog::refresh();
   `SpaceBeforeParens` decides.
 - Code formatted with `false` is unchanged by formatting it again with `true`.
 
+### BreakAfterFunctionDeclarationOpenParen
+
+```yaml
+BreakAfterFunctionDeclarationOpenParen: Never        # default: unchanged behaviour
+BreakAfterFunctionDeclarationOpenParen: IfOverLimit
+```
+
+Upstream clang-format breaks a function declaration that doesn't fit wherever that is cheapest:
+often before a trailing return type, before `const` or a macro after the parameters, or inside the
+parameter list. The rdx rule is to break right after the opening parenthesis. With `IfOverLimit`, a
+function declaration or definition with parameters that doesn't fit on its line always breaks
+there:
+
+```cpp
+// Never
+	static auto splitVelocityDefinitionStringTokenIntoHorizonsAndVelocityParts(const QString &token)
+		-> std::pair<QStringList, QString>;
+	inline static bool fromGradientStops (const QGradientStops &gradient_stops, PaletteIO::ColorMap &result_palette)
+		Q_DECL_NOTHROW;
+
+// IfOverLimit
+	static auto splitVelocityDefinitionStringTokenIntoHorizonsAndVelocityParts(
+		const QString &token) -> std::pair<QStringList, QString>;
+	inline static bool fromGradientStops (
+		const QGradientStops &gradient_stops, PaletteIO::ColorMap &result_palette) Q_DECL_NOTHROW;
+```
+
+- The line is measured through the end of the declaration: the `;`, the constructor initializer
+  colon (included when it stays on the line, `BreakConstructorInitializers: AfterColon`), or the
+  last token before the function body or a requires clause. Comments after the parameter list and
+  trailing comments don't count. A line break the declaration must have anyway, e.g. after a `//`
+  comment inside the parameter list or in a lambda body in a default argument, counts as not
+  fitting; a lambda body on one line counts with its width.
+- Everything after the break is laid out as usual. A trailing return type therefore stays with the
+  closing parenthesis when the rest fits; otherwise the parameters wrap further or the line breaks
+  before `->`.
+- It covers constructors, destructors and overloaded operators. Not affected: empty parameter lists
+  (`()`, `(void)`), preprocessor lines (`#pragma omp simd aligned(...)`), a macro around the
+  function name (`void API(name)(int x);`) and declarations of several variables with direct
+  initialization (`T a(x), b(y);`).
+- The break is forced even when it doesn't help: if the return type alone doesn't fit, the line
+  still breaks after `(`.
+- The formatter can still avoid the break by breaking earlier, before the function name, when that
+  is cheaper and the rest then fits. On rdx code this happens only in the third-party OpenCL
+  headers, after calling-convention macros.
+
 ### Pointer and reference alignment: return types (backport of PR #169160) and `WithoutName`
 
 `PointerAlignment` and `ReferenceAlignment` accept a struct with a `ReturnType` sub-option that
@@ -337,7 +384,7 @@ cmake --build build-codex --config Release --target clang-format FormatTests
 
 ## Tests
 
-All 1,227 `FormatTests` pass. The new options are covered by these tests in
+All 1,228 `FormatTests` pass. The new options are covered by these tests in
 `clang/unittests/Format/FormatTest.cpp`:
 
 | Test | Covers |
@@ -352,6 +399,7 @@ All 1,227 `FormatTests` pass. The new options are covered by these tests in
 | `LambdaHeaderOnStatementLineSkipsNonStatements` | default argument, type alias, `static_assert`, multi-line raw string, empty lambda |
 | `KeepBinaryOperatorLineBreaks` | default `false` re-packs; kept chain; break before the operator moved after it; joined when it fits; too-long input line wrapped further; condition; operand of a call argument; assignment, comma and `?:` breaks not kept; an empty line or comment before the operator; a trailing comment after a fitting and after a long expression; `BreakBeforeBinaryOperators: All` |
 | `KeepSpaceBeforeFunctionDeclarationParens` | default `false` normalizes; `true` keeps the spacing of declarations, definitions, constructors, destructors and operators, not of calls and lambdas; explicit specializations (also a member definition) vs. a call with template arguments; unnamed user-defined parameter types with `void`, `virtual`, `const`, `->`, `override`, `= 0`, `= default`, vs. calls, direct initialization and the ambiguous `Event make (Event);`; attributes (`[[deprecated(...)]]`, `__declspec(...)`, `[[nodiscard]] virtual`, `inline virtual`), spaced and unspaced, vs. a variable with an attribute; `SpaceBeforeParens: Always` still applies to calls and lambdas |
+| `BreakAfterFunctionDeclarationOpenParen` | default `Never`; `IfOverLimit` breaks after `(` in a declaration, a constructor with an initializer, a definition and an operator; a `//` comment inside the parameters; a lambda body in a default argument (wrapped, with a comment, on one line; the function body not counted); unaffected: fitting declarations, `()`, `(void)`, a trailing comment, a requires clause, several variables, a `#pragma`; a trailing return type stays with `)` when the rest fits |
 | `ReturnTypeAlignment` | the backported `ReturnType` tests, plus lambda trailing return types |
 | `WithoutNameAlignment` | casts, template arguments, function types, `sizeof`, type aliases, arrays of pointers, unnamed parameters, `catch`; named declarations, structured bindings, attributes, ref-qualifiers and expressions unchanged; `ReturnType` precedence |
 
@@ -369,6 +417,7 @@ BreakAfterAssignment: IfOverLimit
 LambdaHeaderOnStatementLine: IfFitsAlways
 KeepBinaryOperatorLineBreaks: true    # switched off by the rdx scripts for agent-written code
 KeepSpaceBeforeFunctionDeclarationParens: true   # likewise
+BreakAfterFunctionDeclarationOpenParen: IfOverLimit
 PointerAlignment:
   Default: Right
   ReturnType: Left
@@ -434,6 +483,11 @@ Measured on the C++ files of the main rdx solution with the rdx configuration:
 - `KeepSpaceBeforeFunctionDeclarationParens: true` on the same files: formatting the whole code
   base changes 258,305 lines instead of 304,009 and 127 fewer files. Formatting the `false`
   output again with `true` changes no file.
+- `BreakAfterFunctionDeclarationOpenParen: IfOverLimit` on 6,627 files: 91 files and 303 lines
+  change. Of 134 changed places, 58 are trailing return types that now stay with `)`, 67 other
+  declarations that now break after `(` (aligned parameter lists, `) const`, `) Q_DECL_NOTHROW`,
+  constructors), and 9 declarations in the third-party OpenCL headers that break before the
+  function name instead. No new lines over the column limit.
 - No crashes, no non-whitespace changes, and no new files that need a second formatting pass.
 
 ## Known limitations

@@ -1,7 +1,7 @@
 # rdx clang-format
 
 This fork of [llvm/llvm-project](https://github.com/llvm/llvm-project) carries a modified
-clang-format for the rdx code base. It adds five style options that the rdx coding rules need and
+clang-format for the rdx code base. It adds six style options that the rdx coding rules need and
 that upstream clang-format does not have, plus one backported upstream change, which the fork
 extends with a `WithoutName` sub-option and lambda return types.
 
@@ -36,6 +36,7 @@ Commits on `backport-pr-169160` on top of `llvmorg-21.1.8`:
 | `5a9c8798` | `[clang-format] Add KeepBinaryOperatorLineBreaks style option` |
 | `7297c068` | `[clang-format] Add KeepSpaceBeforeFunctionDeclarationParens style option` |
 | `9d4a8d9d` | `[clang-format] Add BreakAfterFunctionDeclarationOpenParen style option` |
+| `6c97015e` | `[clang-format] Add BreakBeforeSingleArgumentCall style option` |
 
 ## New options
 
@@ -305,6 +306,45 @@ there:
   is cheaper and the rest then fits. On rdx code this happens only in the third-party OpenCL
   headers, after calling-convention macros.
 
+### BreakBeforeSingleArgumentCall
+
+```yaml
+BreakBeforeSingleArgumentCall: Never        # default: unchanged behaviour
+BreakBeforeSingleArgumentCall: IfOverLimit
+```
+
+When a call's only argument is another call, upstream clang-format keeps the inner call on the
+outer call's line and breaks inside the inner call's arguments. rdx code puts the inner call on a
+line of its own. With `IfOverLimit`, a call whose only argument is another call breaks right
+after the outer `(` when it doesn't fit on its line; the inner call is then laid out as usual:
+
+```cpp
+// Never
+		static_cast<void>(QMessageBox::information(
+			this, this->windowTitle(), tr("The image was successfully saved to\n") + image_native_path));
+
+// IfOverLimit
+		static_cast<void>(
+			QMessageBox::information(
+				this, this->windowTitle(), tr("The image was successfully saved to\n") + image_native_path));
+```
+
+- The inner call may be qualified or a member call, have template arguments, or be a chain:
+  `obj.method(...)`, `ns::make<T>(...)`, `tr("...").arg(x)`. An argument that is any other
+  expression (`a + g(x)`, `!g(x)`, `new T(x)`), several arguments, function declarations and
+  preprocessor lines are not affected.
+- The line is measured through the outer call's closing parenthesis and what can't be broken
+  after it (e.g. `;`). A line break the arguments must have anyway, e.g. after a `//` comment,
+  counts as not fitting. An inner call with a lambda body spanning several lines is not affected.
+- The rule applies at each level, so nested single-argument calls that don't fit form a staircase:
+  `throw std::runtime_error(` / `qPrintable(` / `QObject::tr(...)...`.
+- When the inner call has to wrap as well, what follows a break in it (its arguments, those of an
+  earlier call in a chain, the next call of the chain) can move one continuation indent further
+  right. The break is not forced when that would push a part that can't be broken (e.g. a long
+  string literal) over the column limit. The check assumes a shift of one continuation indent; a
+  call nested deeper inside the inner call can move further and end up over the limit (see "Known
+  limitations").
+
 ### Pointer and reference alignment: return types (backport of PR #169160) and `WithoutName`
 
 `PointerAlignment` and `ReferenceAlignment` accept a struct with a `ReturnType` sub-option that
@@ -384,7 +424,7 @@ cmake --build build-codex --config Release --target clang-format FormatTests
 
 ## Tests
 
-All 1,228 `FormatTests` pass. The new options are covered by these tests in
+All 1,229 `FormatTests` pass. The new options are covered by these tests in
 `clang/unittests/Format/FormatTest.cpp`:
 
 | Test | Covers |
@@ -400,6 +440,7 @@ All 1,228 `FormatTests` pass. The new options are covered by these tests in
 | `KeepBinaryOperatorLineBreaks` | default `false` re-packs; kept chain; break before the operator moved after it; joined when it fits; too-long input line wrapped further; condition; operand of a call argument; assignment, comma and `?:` breaks not kept; an empty line or comment before the operator; a trailing comment after a fitting and after a long expression; `BreakBeforeBinaryOperators: All` |
 | `KeepSpaceBeforeFunctionDeclarationParens` | default `false` normalizes; `true` keeps the spacing of declarations, definitions, constructors, destructors and operators, not of calls and lambdas; explicit specializations (also a member definition) vs. a call with template arguments; unnamed user-defined parameter types with `void`, `virtual`, `const`, `->`, `override`, `= 0`, `= default`, vs. calls, direct initialization and the ambiguous `Event make (Event);`; attributes (`[[deprecated(...)]]`, `__declspec(...)`, `[[nodiscard]] virtual`, `inline virtual`), spaced and unspaced, vs. a variable with an attribute; `SpaceBeforeParens: Always` still applies to calls and lambdas |
 | `BreakAfterFunctionDeclarationOpenParen` | default `Never`; `IfOverLimit` breaks after `(` in a declaration, a constructor with an initializer, a definition and an operator; a `//` comment inside the parameters; a lambda body in a default argument (wrapped, with a comment, on one line; the function body not counted); unaffected: fitting declarations, `()`, `(void)`, a trailing comment, a requires clause, several variables, a `#pragma`; a trailing return type stays with `)` when the rest fits |
+| `BreakBeforeSingleArgumentCall` | default `Never`; `IfOverLimit` breaks after the outer `(` for a member call, a call with template arguments, a chain, nested calls (staircase), a `//` comment inside the arguments; unaffected: a call that fits, an expression or several arguments, `new`, a long string literal the break would push over the limit, a multi-line lambda body, a `#pragma` |
 | `ReturnTypeAlignment` | the backported `ReturnType` tests, plus lambda trailing return types |
 | `WithoutNameAlignment` | casts, template arguments, function types, `sizeof`, type aliases, arrays of pointers, unnamed parameters, `catch`; named declarations, structured bindings, attributes, ref-qualifiers and expressions unchanged; `ReturnType` precedence |
 
@@ -418,6 +459,7 @@ LambdaHeaderOnStatementLine: IfFitsAlways
 KeepBinaryOperatorLineBreaks: true    # switched off by the rdx scripts for agent-written code
 KeepSpaceBeforeFunctionDeclarationParens: true   # likewise
 BreakAfterFunctionDeclarationOpenParen: IfOverLimit
+BreakBeforeSingleArgumentCall: IfOverLimit
 PointerAlignment:
   Default: Right
   ReturnType: Left
@@ -488,11 +530,20 @@ Measured on the C++ files of the main rdx solution with the rdx configuration:
   declarations that now break after `(` (aligned parameter lists, `) const`, `) Q_DECL_NOTHROW`,
   constructors), and 9 declarations in the third-party OpenCL headers that break before the
   function name instead. No new lines over the column limit.
+- `BreakBeforeSingleArgumentCall: IfOverLimit` on the same files: 171 files and 1,482 lines change
+  in 357 places, 227 of them `static_cast<void>(...)`. Against the repository, 252 statements
+  change; in 112 places the authors already wrote the inner call on a line of its own, which the
+  formatter otherwise rewrites. No new lines over the column limit.
 - No crashes, no non-whitespace changes, and no new files that need a second formatting pass.
 
 ## Known limitations
 
 - A lambda capture list that doesn't fit on a line by itself wraps inside the brackets.
+- `BreakBeforeSingleArgumentCall` checks for over-long lines one continuation indent deep. With an
+  unbreakable part in a call nested deeper inside the inner call, the forced break can still
+  create a line over the column limit, e.g. at a limit of 36,
+  `outerCall(innerCall(first, nestedCall("xxxxxxxxxxxxxxxxxxxx")));` gets a 38-column string line.
+  On the rdx code base this happens nowhere: the option adds no line over 120 columns.
 - Some files need two formatting passes because of comment re-wrapping. This is upstream
   behaviour, not caused by these changes.
 

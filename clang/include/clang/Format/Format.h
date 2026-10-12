@@ -62,6 +62,30 @@ struct FormatStyle {
   /// \version 3.3
   int AccessModifierOffset;
 
+  /// A vector of macros that may stand between an access specifier keyword
+  /// and its colon, like Qt's ``slots``. Such a line is formatted as an
+  /// access specifier.
+  ///
+  /// For example, with ``VISIBLE_FROM_TESTS`` defined as ``: public`` in test
+  /// builds and as nothing otherwise:
+  /// \code
+  ///   class Integrator {
+  ///   public:
+  ///     float integrate(float from, float to);
+  ///
+  ///   private VISIBLE_FROM_TESTS:
+  ///     static float approximate(float left, float right);
+  ///   };
+  /// \endcode
+  ///
+  /// In the .clang-format configuration file, this can be configured like:
+  /// \code{.yaml}
+  ///   AccessSpecifierMacros: [VISIBLE_FROM_TESTS]
+  /// \endcode
+  ///
+  /// \version 21
+  std::vector<std::string> AccessSpecifierMacros;
+
   /// Different styles for aligning after open brackets.
   enum BracketAlignmentStyle : int8_t {
     /// Align parameters on the open bracket, e.g.:
@@ -5582,6 +5606,7 @@ struct FormatStyle {
 
   bool operator==(const FormatStyle &R) const {
     return AccessModifierOffset == R.AccessModifierOffset &&
+           AccessSpecifierMacros == R.AccessSpecifierMacros &&
            AlignAfterOpenBracket == R.AlignAfterOpenBracket &&
            AlignArrayOfStructures == R.AlignArrayOfStructures &&
            AlignConsecutiveAssignments == R.AlignConsecutiveAssignments &&

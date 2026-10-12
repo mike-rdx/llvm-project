@@ -1425,8 +1425,11 @@ private:
             Tok->setType(TT_CtorInitializerColon);
         } else {
           Tok->setType(TT_InheritanceColon);
-          if (Prev->isAccessSpecifierKeyword())
+          if (Prev->isAccessSpecifierKeyword() ||
+              (Prev->is(TT_AccessSpecifierMacro) && Prev->Previous &&
+               Prev->Previous->isAccessSpecifierKeyword())) {
             Line.Type = LT_AccessModifier;
+          }
         }
       } else if (canBeObjCSelectorComponent(*Prev) && Next &&
                  (Next->isOneOf(tok::r_paren, tok::comma) ||
@@ -2075,7 +2078,8 @@ private:
     // recovered from an error (e.g. failure to find the matching >).
     if (!CurrentToken->isTypeFinalized() &&
         !CurrentToken->isOneOf(
-            TT_LambdaLSquare, TT_LambdaLBrace, TT_AttributeMacro, TT_IfMacro,
+            TT_LambdaLSquare, TT_LambdaLBrace, TT_AccessSpecifierMacro,
+            TT_AttributeMacro, TT_IfMacro,
             TT_ForEachMacro, TT_TypenameMacro, TT_FunctionLBrace,
             TT_ImplicitStringLiteral, TT_InlineASMBrace, TT_FatArrow,
             TT_LambdaArrow, TT_NamespaceMacro, TT_OverloadedOperator,

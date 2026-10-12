@@ -30453,6 +30453,71 @@ TEST_F(FormatTest, BreakBeforeSingleArgumentCall) {
                Style);
 }
 
+TEST_F(FormatTest, AccessSpecifierMacros) {
+  FormatStyle Style = getLLVMStyle();
+  EXPECT_TRUE(Style.AccessSpecifierMacros.empty());
+
+  constexpr StringRef Input = "class A {\n"
+                              "public:\n"
+                              "  int f();\n"
+                              "private VISIBLE_FROM_TESTS:\n"
+                              "  int g();\n"
+                              "protected VISIBLE_FROM_TESTS:\n"
+                              "  int h();\n"
+                              "public slots:\n"
+                              "  void s();\n"
+                              "};";
+  // Without the option, the macro is taken for the start of a declaration.
+  verifyFormat("class A {\n"
+               "public:\n"
+               "  int f();\n"
+               "private\n"
+               "  VISIBLE_FROM_TESTS : int g();\n"
+               "protected\n"
+               "  VISIBLE_FROM_TESTS : int h();\n"
+               "public slots:\n"
+               "  void s();\n"
+               "};",
+               Input, Style);
+
+  // With it, the line is an access specifier: its own line, the access
+  // modifier offset, no space before ":", and the empty line before it.
+  Style.AccessSpecifierMacros.push_back("VISIBLE_FROM_TESTS");
+  verifyFormat("class A {\n"
+               "public:\n"
+               "  int f();\n"
+               "\n"
+               "private VISIBLE_FROM_TESTS:\n"
+               "  int g();\n"
+               "\n"
+               "protected VISIBLE_FROM_TESTS:\n"
+               "  int h();\n"
+               "public slots:\n"
+               "  void s();\n"
+               "};",
+               Input, Style);
+  Style.EmptyLineBeforeAccessModifier = FormatStyle::ELBAMS_Never;
+  verifyFormat("class A {\n"
+               "public:\n"
+               "  int f();\n"
+               "private VISIBLE_FROM_TESTS:\n"
+               "  int g();\n"
+               "protected VISIBLE_FROM_TESTS:\n"
+               "  int h();\n"
+               "public slots:\n"
+               "  void s();\n"
+               "};",
+               Input, Style);
+
+  // Only between an access specifier keyword and its colon.
+  verifyFormat("class A {\n"
+               "private\n"
+               "  VISIBLE_FROM_TESTS int x;\n"
+               "};\n"
+               "int VISIBLE_FROM_TESTS = 1;",
+               Style);
+}
+
 TEST_F(FormatTest, RemoveEmptyLinesInUnwrappedLines) {
   auto Style = getLLVMStyle();
   Style.RemoveEmptyLinesInUnwrappedLines = true;

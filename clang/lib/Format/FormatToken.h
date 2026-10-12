@@ -25,6 +25,7 @@ namespace clang {
 namespace format {
 
 #define LIST_TOKEN_TYPES                                                       \
+  TYPE(AccessSpecifierMacro)                                                   \
   TYPE(AfterPPDirective)                                                       \
   TYPE(ArrayInitializerLSquare)                                                \
   TYPE(ArraySubscriptLSquare)                                                  \
@@ -696,6 +697,8 @@ public:
     if (!ColonRequired)
       return true;
     const auto *NextNonComment = getNextNonComment();
+    if (NextNonComment && NextNonComment->is(TT_AccessSpecifierMacro))
+      NextNonComment = NextNonComment->getNextNonComment();
     return NextNonComment && NextNonComment->is(tok::colon);
   }
 

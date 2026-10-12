@@ -991,6 +991,11 @@ TEST(ConfigParseTest, ParsesConfiguration) {
   CustomIfs.push_back("MYIF");
   CHECK_PARSE("IfMacros: [MYIF]", IfMacros, CustomIfs);
 
+  Style.AccessSpecifierMacros.clear();
+  CHECK_PARSE("AccessSpecifierMacros: [VISIBLE_FROM_TESTS, OTHER_MACRO]",
+              AccessSpecifierMacros,
+              std::vector<std::string>({"VISIBLE_FROM_TESTS", "OTHER_MACRO"}));
+
   Style.AttributeMacros.clear();
   CHECK_PARSE("BasedOnStyle: LLVM", AttributeMacros,
               std::vector<std::string>{"__capability"});

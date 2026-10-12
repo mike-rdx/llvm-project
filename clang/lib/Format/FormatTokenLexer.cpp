@@ -51,6 +51,10 @@ FormatTokenLexer::FormatTokenLexer(
     auto Identifier = &IdentTable.get(AttributeMacro);
     Macros.insert({Identifier, TT_AttributeMacro});
   }
+  for (const std::string &AccessSpecifierMacro : Style.AccessSpecifierMacros) {
+    auto Identifier = &IdentTable.get(AccessSpecifierMacro);
+    Macros.insert({Identifier, TT_AccessSpecifierMacro});
+  }
   for (const std::string &StatementMacro : Style.StatementMacros) {
     auto Identifier = &IdentTable.get(StatementMacro);
     Macros.insert({Identifier, TT_StatementMacro});

@@ -3434,9 +3434,13 @@ void UnwrappedLineParser::parseSwitch(bool IsExpr) {
 
 void UnwrappedLineParser::parseAccessSpecifier() {
   nextToken();
-  // Understand Qt's slots.
-  if (FormatTok->isOneOf(Keywords.kw_slots, Keywords.kw_qslots))
+  // Understand Qt's slots, and macros like "private VISIBLE_FROM_TESTS:"
+  // (AccessSpecifierMacros).
+  if (FormatTok->isOneOf(Keywords.kw_slots, Keywords.kw_qslots) ||
+      (FormatTok->is(TT_AccessSpecifierMacro) && Tokens->peekNextToken() &&
+       Tokens->peekNextToken()->is(tok::colon))) {
     nextToken();
+  }
   // Otherwise, we don't know what it is, and we'd better keep the next token.
   if (FormatTok->is(tok::colon))
     nextToken();

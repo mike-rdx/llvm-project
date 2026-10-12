@@ -192,6 +192,32 @@ the configuration (without a prefix: ``Auto``).
 **AccessModifierOffset** (``Integer``) :versionbadge:`clang-format 3.3` :ref:`¶ <AccessModifierOffset>`
   The extra indent or outdent of access modifiers, e.g. ``public:``.
 
+.. _AccessSpecifierMacros:
+
+**AccessSpecifierMacros** (``List of Strings``) :versionbadge:`clang-format 21` :ref:`¶ <AccessSpecifierMacros>`
+  A vector of macros that may stand between an access specifier keyword
+  and its colon, like Qt's ``slots``. Such a line is formatted as an
+  access specifier.
+
+  For example, with ``VISIBLE_FROM_TESTS`` defined as ``: public`` in test
+  builds and as nothing otherwise:
+
+  .. code-block:: c++
+
+    class Integrator {
+    public:
+      float integrate(float from, float to);
+
+    private VISIBLE_FROM_TESTS:
+      static float approximate(float left, float right);
+    };
+
+  In the .clang-format configuration file, this can be configured like:
+
+  .. code-block:: yaml
+
+    AccessSpecifierMacros: [VISIBLE_FROM_TESTS]
+
 .. _AlignAfterOpenBracket:
 
 **AlignAfterOpenBracket** (``BracketAlignmentStyle``) :versionbadge:`clang-format 3.8` :ref:`¶ <AlignAfterOpenBracket>`

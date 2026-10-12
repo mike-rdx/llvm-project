@@ -1,7 +1,7 @@
 # rdx clang-format
 
 This fork of [llvm/llvm-project](https://github.com/llvm/llvm-project) carries a modified
-clang-format for the rdx code base. It adds six style options that the rdx coding rules need and
+clang-format for the rdx code base. It adds seven style options that the rdx coding rules need and
 that upstream clang-format does not have, plus one backported upstream change, which the fork
 extends with a `WithoutName` sub-option and lambda return types.
 
@@ -37,6 +37,7 @@ Commits on `backport-pr-169160` on top of `llvmorg-21.1.8`:
 | `7297c068` | `[clang-format] Add KeepSpaceBeforeFunctionDeclarationParens style option` |
 | `9d4a8d9d` | `[clang-format] Add BreakAfterFunctionDeclarationOpenParen style option` |
 | `6c97015e` | `[clang-format] Add BreakBeforeSingleArgumentCall style option` |
+| `3774d958` | `[clang-format] Add AccessSpecifierMacros style option` |
 
 ## New options
 
@@ -345,6 +346,34 @@ after the outer `(` when it doesn't fit on its line; the inner call is then laid
   call nested deeper inside the inner call can move further and end up over the limit (see "Known
   limitations").
 
+### AccessSpecifierMacros
+
+```yaml
+AccessSpecifierMacros: []                     # default: unchanged behaviour
+AccessSpecifierMacros: [VISIBLE_FROM_TESTS]
+```
+
+rdx code makes some private members visible to unit tests with a macro after the access specifier
+keyword: `VISIBLE_FROM_TESTS` is `: public` in test builds and empty otherwise. Upstream
+clang-format takes the macro for the start of the next declaration and breaks the access specifier
+apart. A macro listed in `AccessSpecifierMacros` is treated like Qt's `slots`:
+
+```cpp
+// []
+private
+	VISIBLE_FROM_TESTS : inline static float computeSimpsonIntegralApproximation(
+							 const float left_value, const float central_value, const float right_value);
+
+// [VISIBLE_FROM_TESTS]
+private VISIBLE_FROM_TESTS:
+	inline static float computeSimpsonIntegralApproximation(
+		const float left_value, const float central_value, const float right_value);
+```
+
+- The line is formatted as an access specifier: a line of its own, `AccessModifierOffset`, no space
+  before the colon, and `EmptyLineBeforeAccessModifier` / `EmptyLineAfterAccessModifier` apply.
+- The `#define` lines of the macro are not affected.
+
 ### Pointer and reference alignment: return types (backport of PR #169160) and `WithoutName`
 
 `PointerAlignment` and `ReferenceAlignment` accept a struct with a `ReturnType` sub-option that
@@ -424,7 +453,7 @@ cmake --build build-codex --config Release --target clang-format FormatTests
 
 ## Tests
 
-All 1,229 `FormatTests` pass. The new options are covered by these tests in
+All 1,230 `FormatTests` pass. The new options are covered by these tests in
 `clang/unittests/Format/FormatTest.cpp`:
 
 | Test | Covers |
@@ -441,6 +470,7 @@ All 1,229 `FormatTests` pass. The new options are covered by these tests in
 | `KeepSpaceBeforeFunctionDeclarationParens` | default `false` normalizes; `true` keeps the spacing of declarations, definitions, constructors, destructors and operators, not of calls and lambdas; explicit specializations (also a member definition) vs. a call with template arguments; unnamed user-defined parameter types with `void`, `virtual`, `const`, `->`, `override`, `= 0`, `= default`, vs. calls, direct initialization and the ambiguous `Event make (Event);`; attributes (`[[deprecated(...)]]`, `__declspec(...)`, `[[nodiscard]] virtual`, `inline virtual`), spaced and unspaced, vs. a variable with an attribute; `SpaceBeforeParens: Always` still applies to calls and lambdas |
 | `BreakAfterFunctionDeclarationOpenParen` | default `Never`; `IfOverLimit` breaks after `(` in a declaration, a constructor with an initializer, a definition and an operator; a `//` comment inside the parameters; a lambda body in a default argument (wrapped, with a comment, on one line; the function body not counted); unaffected: fitting declarations, `()`, `(void)`, a trailing comment, a requires clause, several variables, a `#pragma`; a trailing return type stays with `)` when the rest fits |
 | `BreakBeforeSingleArgumentCall` | default `Never`; `IfOverLimit` breaks after the outer `(` for a member call, a call with template arguments, a chain, nested calls (staircase), a `//` comment inside the arguments; unaffected: a call that fits, an expression or several arguments, `new`, a long string literal the break would push over the limit, a multi-line lambda body, a `#pragma` |
+| `AccessSpecifierMacros` | default empty breaks the specifier apart; with the macro: `private` and `protected` specifiers on a line of their own, offset, no space before `:`, empty line before (`Always`) or not (`Never`); `public slots:` unchanged; the macro not followed by a colon |
 | `ReturnTypeAlignment` | the backported `ReturnType` tests, plus lambda trailing return types |
 | `WithoutNameAlignment` | casts, template arguments, function types, `sizeof`, type aliases, arrays of pointers, unnamed parameters, `catch`; named declarations, structured bindings, attributes, ref-qualifiers and expressions unchanged; `ReturnType` precedence |
 
@@ -460,6 +490,7 @@ KeepBinaryOperatorLineBreaks: true    # switched off by the rdx scripts for agen
 KeepSpaceBeforeFunctionDeclarationParens: true   # likewise
 BreakAfterFunctionDeclarationOpenParen: IfOverLimit
 BreakBeforeSingleArgumentCall: IfOverLimit
+AccessSpecifierMacros: [VISIBLE_FROM_TESTS]
 PointerAlignment:
   Default: Right
   ReturnType: Left
@@ -534,6 +565,9 @@ Measured on the C++ files of the main rdx solution with the rdx configuration:
   in 357 places, 227 of them `static_cast<void>(...)`. Against the repository, 252 statements
   change; in 112 places the authors already wrote the inner call on a line of its own, which the
   formatter otherwise rewrites. No new lines over the column limit.
+- `AccessSpecifierMacros: [VISIBLE_FROM_TESTS]` on the same files: 26 files and 150 lines change; of
+  the 43 places, 37 now stay as the authors wrote them, and the other 6 differ from the repository
+  only by formatting from other options.
 - No crashes, no non-whitespace changes, and no new files that need a second formatting pass.
 
 ## Known limitations

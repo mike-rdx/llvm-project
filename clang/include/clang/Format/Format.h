@@ -2315,6 +2315,35 @@ struct FormatStyle {
   /// \version 16
   BreakBeforeInlineASMColonStyle BreakBeforeInlineASMColon;
 
+  /// Different ways to break before a call that is the only argument of
+  /// another call.
+  enum SingleArgumentCallBreakStyle : int8_t {
+    /// Do not force a line break.
+    BSACS_Never,
+    /// If a call whose only argument is another call (``f(g(x))``,
+    /// ``static_cast<void>(object.method(x))``) does not fit on the current
+    /// line, force a line break after the opening parenthesis of the outer
+    /// call, so the inner call starts the next line. The inner call is then
+    /// laid out as usual. Measured is the line through the closing
+    /// parenthesis of the outer call and what can't be broken after it (e.g.
+    /// ``;``). An inner call with a lambda body spanning several lines is not
+    /// affected, and the break is not forced when it would push a part of the
+    /// argument that can't be broken (e.g. a long string literal) over the
+    /// column limit; this is checked one continuation indent deep, so a call
+    /// nested deeper inside the inner call can still end up over the limit.
+    /// \code
+    ///    static_cast<void>(
+    ///        QMessageBox::information(
+    ///            this, windowTitle(), tr("The image was saved to\n") + path));
+    /// \endcode
+    BSACS_IfOverLimit,
+  };
+
+  /// The way to break before a call that is the only argument of another
+  /// call.
+  /// \version 21
+  SingleArgumentCallBreakStyle BreakBeforeSingleArgumentCall;
+
   /// If ``true``, break before a template closing bracket (``>``) when there is
   /// a line break after the matching opening bracket (``<``).
   /// \code
@@ -5611,6 +5640,7 @@ struct FormatStyle {
            BreakBeforeBraces == R.BreakBeforeBraces &&
            BreakBeforeConceptDeclarations == R.BreakBeforeConceptDeclarations &&
            BreakBeforeInlineASMColon == R.BreakBeforeInlineASMColon &&
+           BreakBeforeSingleArgumentCall == R.BreakBeforeSingleArgumentCall &&
            BreakBeforeTemplateCloser == R.BreakBeforeTemplateCloser &&
            BreakBeforeTernaryOperators == R.BreakBeforeTernaryOperators &&
            BreakBinaryOperations == R.BreakBinaryOperations &&

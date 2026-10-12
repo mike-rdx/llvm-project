@@ -1175,6 +1175,12 @@ TEST(ConfigParseTest, ParsesConfiguration) {
               BreakAfterFunctionDeclarationOpenParen,
               FormatStyle::BAFDOP_IfOverLimit);
 
+  Style.BreakBeforeSingleArgumentCall = FormatStyle::BSACS_IfOverLimit;
+  CHECK_PARSE("BreakBeforeSingleArgumentCall: Never",
+              BreakBeforeSingleArgumentCall, FormatStyle::BSACS_Never);
+  CHECK_PARSE("BreakBeforeSingleArgumentCall: IfOverLimit",
+              BreakBeforeSingleArgumentCall, FormatStyle::BSACS_IfOverLimit);
+
   Style.LambdaHeaderOnStatementLine = FormatStyle::LHSL_IfFitsAlways;
   CHECK_PARSE("LambdaHeaderOnStatementLine: Never", LambdaHeaderOnStatementLine,
               FormatStyle::LHSL_Never);

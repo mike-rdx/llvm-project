@@ -461,6 +461,131 @@ static bool mustBreakAfterFunctionDeclarationOpenParen(const LineState &State,
   return Column > ColumnLimit;
 }
 
+// Whether Tok can end the callee of a call, so that a following "(" opens the
+// call's arguments: a name, template arguments, a cast keyword, or the closing
+// parenthesis of a call in a chain ("get()(x)").
+static bool endsCallee(const FormatToken &Tok) {
+  return Tok.isOneOf(tok::identifier, TT_TemplateCloser, tok::r_paren,
+                     tok::kw_static_cast, tok::kw_const_cast,
+                     tok::kw_reinterpret_cast, tok::kw_dynamic_cast);
+}
+
+// If the arguments of the call opened by LParen are exactly one call
+// ("f(g(x))", "f(object.method(x))", "static_cast<void>(ns::make<T>(x))"),
+// returns that call's opening parenthesis, otherwise nullptr. The callee may
+// be a chain of names, "this", "::", ".", "->", template arguments and calls.
+static const FormatToken *getSingleArgumentCallLParen(const FormatToken &LParen) {
+  const FormatToken *RParen = LParen.MatchingParen;
+  if (!RParen || LParen.Next == RParen)
+    return nullptr;
+  const FormatToken *InnerLParen = nullptr;
+  for (const FormatToken *Tok = LParen.Next; Tok && Tok != RParen;
+       Tok = Tok->Next) {
+    if (Tok->is(tok::l_paren)) {
+      if (Tok->Previous == &LParen || !endsCallee(*Tok->Previous) ||
+          !Tok->MatchingParen) {
+        return nullptr;
+      }
+      InnerLParen = Tok;
+      Tok = Tok->MatchingParen;
+      continue;
+    }
+    InnerLParen = nullptr;
+    if (Tok->is(TT_TemplateOpener) && Tok->MatchingParen) {
+      Tok = Tok->MatchingParen;
+      continue;
+    }
+    if (!Tok->isOneOf(tok::identifier, tok::kw_this, tok::coloncolon,
+                      tok::period, tok::arrow, tok::kw_template,
+                      tok::kw_static_cast, tok::kw_const_cast,
+                      tok::kw_reinterpret_cast, tok::kw_dynamic_cast)) {
+      return nullptr;
+    }
+  }
+  return InnerLParen;
+}
+
+// Whether BreakBeforeSingleArgumentCall forces a line break before
+// State.NextToken, the first token of the only argument of a call when that
+// argument is another call and the outer call doesn't fit on the current line.
+// The line is measured through the outer call's closing parenthesis and what
+// can't be broken after it. A line break inside the arguments that the line
+// must have anyway (e.g. after a "//" comment) counts as not fitting; an inner
+// call with a lambda body spanning several lines is left alone.
+// GetNewLineColumn returns where the inner call starts after the break.
+static bool mustBreakBeforeSingleArgumentCall(
+    const LineState &State, const FormatStyle &Style, unsigned ColumnLimit,
+    llvm::function_ref<unsigned()> GetNewLineColumn) {
+  if (Style.BreakBeforeSingleArgumentCall != FormatStyle::BSACS_IfOverLimit ||
+      Style.ColumnLimit == 0) {
+    return false;
+  }
+
+  const FormatToken &Current = *State.NextToken;
+  const FormatToken *LParen = Current.Previous;
+  if (!LParen || LParen->isNot(tok::l_paren) ||
+      LParen->is(TT_FunctionDeclarationLParen) || !LParen->Previous ||
+      !endsCallee(*LParen->Previous) || State.Line->First->is(tok::hash)) {
+    return false;
+  }
+  if (!Current.CanBreakBefore || State.NoLineBreak ||
+      State.Stack.back().NoLineBreak) {
+    return false;
+  }
+  if (!getSingleArgumentCallLParen(*LParen))
+    return false;
+
+  const FormatToken *RParen = LParen->MatchingParen;
+  unsigned Width = 0;
+  for (const FormatToken *Tok = &Current; Tok; Tok = Tok->Next) {
+    if (Tok != &Current && Tok->MustBreakBefore)
+      return true;
+    Width += Tok->SpacesRequiredBefore + Tok->ColumnWidth;
+    if (!Tok->Children.empty()) {
+      if (Tok->Children.size() > 1)
+        return false;
+      const AnnotatedLine &Child = *Tok->Children[0];
+      const unsigned ChildLength = getJoinedLength(*Child.First, *Child.Last);
+      if (Child.Last->is(tok::comment) || ChildLength == UINT_MAX)
+        return false;
+      Width += 1 + ChildLength;
+    }
+    if (Tok == RParen)
+      break;
+  }
+  Width += RParen->UnbreakableTailLength;
+  if (State.Column + Width <= ColumnLimit)
+    return false;
+  const unsigned NewLineColumn = GetNewLineColumn();
+  if (NewLineColumn + Width <= ColumnLimit)
+    return true;
+
+  // The inner call has to wrap as well, so what follows a break in it (its
+  // arguments, or those of an earlier call in a chain, or the next call of
+  // the chain) can go one continuation indent further right than without the
+  // break. Don't force the break when that pushes a part that can't be broken
+  // (e.g. a long string literal) over the limit. The first part, up to the
+  // first break opportunity, starts at NewLineColumn.
+  unsigned RunColumn = NewLineColumn;
+  unsigned Run = 0;
+  for (const FormatToken *Tok = &Current; Tok; Tok = Tok->Next) {
+    if (Tok != &Current && Tok->CanBreakBefore) {
+      RunColumn = NewLineColumn + Style.ContinuationIndentWidth;
+      Run = 0;
+    } else if (Tok != &Current) {
+      Run += Tok->SpacesRequiredBefore;
+    }
+    Run += Tok->ColumnWidth;
+    if (Tok == RParen)
+      Run += RParen->UnbreakableTailLength;
+    if (RunColumn + Run > ColumnLimit)
+      return false;
+    if (Tok == RParen)
+      break;
+  }
+  return true;
+}
+
 // Returns the opening brace of the lambda that LambdaHeaderOnStatementLine
 // applies to, or nullptr. The lambda must have a non-empty body and be the
 // last argument of a call that ends the statement (for IfFitsOnAssignment, a
@@ -885,6 +1010,11 @@ bool ContinuationIndenter::mustBreak(const LineState &State) {
     return true;
   if (mustBreakAfterFunctionDeclarationOpenParen(State, Style,
                                                  getColumnLimit(State))) {
+    return true;
+  }
+  if (mustBreakBeforeSingleArgumentCall(
+          State, Style, getColumnLimit(State),
+          [&] { return getNewLineColumn(State); })) {
     return true;
   }
   if (CurrentState.BreakBeforeClosingBrace &&

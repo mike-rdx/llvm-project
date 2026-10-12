@@ -3492,6 +3492,38 @@ the configuration (without a prefix: ``Auto``).
 
 
 
+.. _BreakBeforeSingleArgumentCall:
+
+**BreakBeforeSingleArgumentCall** (``SingleArgumentCallBreakStyle``) :versionbadge:`clang-format 21` :ref:`¶ <BreakBeforeSingleArgumentCall>`
+  The way to break before a call that is the only argument of another
+  call.
+
+  Possible values:
+
+  * ``BSACS_Never`` (in configuration: ``Never``)
+    Do not force a line break.
+
+  * ``BSACS_IfOverLimit`` (in configuration: ``IfOverLimit``)
+    If a call whose only argument is another call (``f(g(x))``,
+    ``static_cast<void>(object.method(x))``) does not fit on the current
+    line, force a line break after the opening parenthesis of the outer
+    call, so the inner call starts the next line. The inner call is then
+    laid out as usual. Measured is the line through the closing
+    parenthesis of the outer call and what can't be broken after it (e.g.
+    ``;``). An inner call with a lambda body spanning several lines is not
+    affected, and the break is not forced when it would push a part of the
+    argument that can't be broken (e.g. a long string literal) over the
+    column limit; this is checked one continuation indent deep, so a call
+    nested deeper inside the inner call can still end up over the limit.
+
+    .. code-block:: c++
+
+       static_cast<void>(
+           QMessageBox::information(
+               this, windowTitle(), tr("The image was saved to\n") + path));
+
+
+
 .. _BreakBeforeTemplateCloser:
 
 **BreakBeforeTemplateCloser** (``Boolean``) :versionbadge:`clang-format 21` :ref:`¶ <BreakBeforeTemplateCloser>`

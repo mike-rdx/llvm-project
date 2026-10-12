@@ -30345,6 +30345,114 @@ TEST_F(FormatTest, BreakAfterFunctionDeclarationOpenParen) {
                Style);
 }
 
+TEST_F(FormatTest, BreakBeforeSingleArgumentCall) {
+  FormatStyle Style = getLLVMStyleWithColumns(40);
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  Style.BreakStringLiterals = false;
+  EXPECT_EQ(Style.BreakBeforeSingleArgumentCall, FormatStyle::BSACS_Never);
+  verifyFormat("static_cast<void>(model.dropMimeData(\n"
+               "    first_argument, second_argument,\n"
+               "    third_argument));",
+               Style);
+
+  FormatStyle NeverStyle = Style;
+  Style.BreakBeforeSingleArgumentCall = FormatStyle::BSACS_IfOverLimit;
+  // A call whose only argument is another call breaks after the outer "("
+  // when it doesn't fit; the inner call wraps further as usual.
+  verifyFormat("static_cast<void>(\n"
+               "    model.dropMimeData(\n"
+               "        first_argument, second_argument,\n"
+               "        third_argument));",
+               Style);
+  verifyFormat("setY(\n"
+               "    extrapolatePoint(\n"
+               "        first_point, second_point));",
+               Style);
+  verifyFormat("static_cast<void>(\n"
+               "    ns::make<Type>(first_argument));",
+               Style);
+  // A chain counts as one call; the rule applies at each level.
+  verifyFormat("logError(\n"
+               "    tr(\"Message %1\")\n"
+               "        .arg(first_argument_name));",
+               Style);
+  verifyFormat("throw Error(\n"
+               "    qPrintable(\n"
+               "        tr(\"Header not found\")\n"
+               "            .arg(header_name)));",
+               Style);
+  // A line break inside the arguments counts as not fitting.
+  verifyFormat("callFunction(\n"
+               "    makeValue(\n"
+               "        x, // first\n"
+               "        y));",
+               "callFunction(makeValue(x, // first\n"
+               "                       y));",
+               Style);
+
+  // Not affected: calls that fit, other arguments, an unbreakable part that
+  // the break would push over the limit, a multi-line lambda body, a
+  // preprocessor line.
+  verifyFormat("static_cast<void>(f(x));", Style);
+  verifyFormat("result = compute(\n"
+               "    first_value + make(second_value));",
+               Style);
+  verifyFormat("compute(\n"
+               "    make(first_value),\n"
+               "    second_value_name);",
+               Style);
+  verifyFormat("compute(new Value(\n"
+               "    first_value, second_value_long));",
+               Style);
+  verifyFormat("logError(tr(\n"
+               "    \"A very long message that can not be split at all\"));",
+               Style);
+  verifyFormat("void f() {\n"
+               "  run(QtConcurrent::run([this] {\n"
+               "    process(first_item);\n"
+               "    process(second_item);\n"
+               "  }));\n"
+               "}",
+               Style);
+  constexpr StringRef Pragma =
+      "#pragma omp simd aligned(first_pointer(second_pointer : alignment))";
+  EXPECT_EQ(format(Pragma, NeverStyle), format(Pragma, Style));
+
+  // The over-limit check also covers the arguments of an earlier call in a
+  // chain, in every AlignAfterOpenBracket mode.
+  constexpr StringRef ChainWithString =
+      "outerCall(innerCall(\"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\").arg(y));";
+  for (const auto Align :
+       {FormatStyle::BAS_DontAlign, FormatStyle::BAS_Align,
+        FormatStyle::BAS_AlwaysBreak, FormatStyle::BAS_BlockIndent}) {
+    Style.AlignAfterOpenBracket = Align;
+    NeverStyle.AlignAfterOpenBracket = Align;
+    EXPECT_EQ(format(ChainWithString, NeverStyle),
+              format(ChainWithString, Style));
+  }
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_DontAlign;
+  verifyFormat("outerCall(innerCall(\n"
+               "    \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\")\n"
+               "        .arg(y));",
+               Style);
+  // An unbreakable part that still fits after the shift doesn't prevent it.
+  verifyFormat("outerCall(\n"
+               "    innerCall(\n"
+               "        xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx)\n"
+               "        .arg(y));",
+               Style);
+  verifyFormat("outerCall(\n"
+               "    innerCall(first_value)\n"
+               "        .arg(second_value_x));",
+               Style);
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_BlockIndent;
+  verifyFormat("outerCall(\n"
+               "    innerCall(first_value)\n"
+               "        .arg(second_value_x)\n"
+               ");",
+               Style);
+}
+
 TEST_F(FormatTest, RemoveEmptyLinesInUnwrappedLines) {
   auto Style = getLLVMStyle();
   Style.RemoveEmptyLinesInUnwrappedLines = true;

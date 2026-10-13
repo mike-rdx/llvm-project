@@ -1,7 +1,7 @@
 # rdx clang-format
 
 This fork of [llvm/llvm-project](https://github.com/llvm/llvm-project) carries a modified
-clang-format for the rdx code base. It adds seven style options that the rdx coding rules need and
+clang-format for the rdx code base. It adds eight style options that the rdx coding rules need and
 that upstream clang-format does not have, plus one backported upstream change, which the fork
 extends with a `WithoutName` sub-option and lambda return types.
 
@@ -38,6 +38,7 @@ Commits on `backport-pr-169160` on top of `llvmorg-21.1.8`:
 | `9d4a8d9d` | `[clang-format] Add BreakAfterFunctionDeclarationOpenParen style option` |
 | `6c97015e` | `[clang-format] Add BreakBeforeSingleArgumentCall style option` |
 | `3774d958` | `[clang-format] Add AccessSpecifierMacros style option` |
+| `1a63801f` | `[clang-format] Add KeepListLineBreaks style option` |
 
 ## New options
 
@@ -346,6 +347,50 @@ after the outer `(` when it doesn't fit on its line; the inner call is then laid
   call nested deeper inside the inner call can move further and end up over the limit (see "Known
   limitations").
 
+### KeepListLineBreaks
+
+```yaml
+KeepListLineBreaks:          # default: all false, unchanged behaviour
+  Parameters: true           # parameter lists of function declarations, definitions and lambdas
+  Arguments: true            # argument lists of calls, also macros and constructor calls
+  BracedLists: true          # braced (initializer) lists
+```
+
+rdx authors often write long lists one element per line, or in rows that mean something (a table
+of values, a pair of `connect()` arguments per line). Upstream clang-format bin-packs such lists
+and lays braced lists out in columns, so the author's structure is lost. With these options, the
+input's line breaks after the opening `(` or `{` and after the commas of a list are kept when the
+list doesn't fit on one line:
+
+```cpp
+// false: bin-packed, braced list in columns
+const char *const BackgroundImageParameters::m_pp_members_titles[] = {
+	QT_TR_NOOP("File"),	   QT_TR_NOOP("Transparency"), QT_TR_NOOP("Left"),
+	QT_TR_NOOP("Right"),	  QT_TR_NOOP("Top"),	   QT_TR_NOOP("Bottom"),
+	/*QT_TR_NOOP*/ ("Visible")};
+
+// true: as the author wrote it
+const char *const BackgroundImageParameters::m_pp_members_titles[] = {
+	QT_TR_NOOP("File"),
+	QT_TR_NOOP("Transparency"),
+	QT_TR_NOOP("Left"),
+	QT_TR_NOOP("Right"),
+	QT_TR_NOOP("Top"),
+	QT_TR_NOOP("Bottom"),
+	/*QT_TR_NOOP*/ ("Visible")};
+```
+
+- Like `KeepBinaryOperatorLineBreaks`, not breaking where the input broke costs a penalty of 1000,
+  not a forced break. A list that fits on one line is joined; breaks are still added where a line
+  would exceed the column limit; the other rules (`AlignAfterOpenBracket`, indentation) apply, so a
+  wrapped list breaks after `(` and uses the continuation indent instead of aligning under `(`.
+- Breaks before the closing bracket and inside template arguments are not kept.
+- `BracedLists` also turns off the column layout of braced lists, and a trailing comma no longer
+  puts each element on its own line: the author's line breaks decide (e.g. the rows of a table).
+- Code formatted with `Parameters` and `Arguments` off is unchanged by formatting it again with them
+  on. This doesn't hold for `BracedLists`, which replaces the column layout; the rdx agent script
+  therefore switches off only `Parameters` and `Arguments`.
+
 ### AccessSpecifierMacros
 
 ```yaml
@@ -453,7 +498,7 @@ cmake --build build-codex --config Release --target clang-format FormatTests
 
 ## Tests
 
-All 1,230 `FormatTests` pass. The new options are covered by these tests in
+All 1,231 `FormatTests` pass. The new options are covered by these tests in
 `clang/unittests/Format/FormatTest.cpp`:
 
 | Test | Covers |
@@ -471,6 +516,7 @@ All 1,230 `FormatTests` pass. The new options are covered by these tests in
 | `BreakAfterFunctionDeclarationOpenParen` | default `Never`; `IfOverLimit` breaks after `(` in a declaration, a constructor with an initializer, a definition and an operator; a `//` comment inside the parameters; a lambda body in a default argument (wrapped, with a comment, on one line; the function body not counted); unaffected: fitting declarations, `()`, `(void)`, a trailing comment, a requires clause, several variables, a `#pragma`; a trailing return type stays with `)` when the rest fits |
 | `BreakBeforeSingleArgumentCall` | default `Never`; `IfOverLimit` breaks after the outer `(` for a member call, a call with template arguments, a chain, nested calls (staircase), a `//` comment inside the arguments; unaffected: a call that fits, an expression or several arguments, `new`, a long string literal the break would push over the limit, a multi-line lambda body, a `#pragma` |
 | `AccessSpecifierMacros` | default empty breaks the specifier apart; with the macro: `private` and `protected` specifiers on a line of their own, offset, no space before `:`, empty line before (`Always`) or not (`Never`); `public slots:` unchanged; the macro not followed by a colon |
+| `KeepListLineBreaks` | defaults off; with each sub-option: kept breaks in parameter lists, argument lists and braced lists, the other kinds unchanged, template arguments unchanged, a fitting list joined; braced lists without column layout, a trailing comma keeping the author's rows; output formatted with `Parameters` and `Arguments` off unchanged by them |
 | `ReturnTypeAlignment` | the backported `ReturnType` tests, plus lambda trailing return types |
 | `WithoutNameAlignment` | casts, template arguments, function types, `sizeof`, type aliases, arrays of pointers, unnamed parameters, `catch`; named declarations, structured bindings, attributes, ref-qualifiers and expressions unchanged; `ReturnType` precedence |
 
@@ -491,6 +537,10 @@ KeepSpaceBeforeFunctionDeclarationParens: true   # likewise
 BreakAfterFunctionDeclarationOpenParen: IfOverLimit
 BreakBeforeSingleArgumentCall: IfOverLimit
 AccessSpecifierMacros: [VISIBLE_FROM_TESTS]
+KeepListLineBreaks:   # Parameters and Arguments switched off by the rdx scripts for agent-written code
+  Parameters: true
+  Arguments: true
+  BracedLists: true
 PointerAlignment:
   Default: Right
   ReturnType: Left
@@ -568,6 +618,11 @@ Measured on the C++ files of the main rdx solution with the rdx configuration:
 - `AccessSpecifierMacros: [VISIBLE_FROM_TESTS]` on the same files: 26 files and 150 lines change; of
   the 43 places, 37 now stay as the authors wrote them, and the other 6 differ from the repository
   only by formatting from other options.
+- `KeepListLineBreaks` (all three) on the same files: 1,772 files and 23,431 lines change in 6,793
+  places. Against the repository, 3,688 statements change and 4,224 places now stay as the authors
+  wrote them. No new lines over the column limit, no new files that need a second formatting pass;
+  the only non-whitespace changes are line continuations in two macros. Formatting the output with
+  `Parameters` and `Arguments` off (and `BracedLists` on) again with all three on changes no file.
 - No crashes, no non-whitespace changes, and no new files that need a second formatting pass.
 
 ## Known limitations

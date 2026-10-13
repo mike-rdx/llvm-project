@@ -30518,6 +30518,127 @@ TEST_F(FormatTest, AccessSpecifierMacros) {
                Style);
 }
 
+TEST_F(FormatTest, KeepListLineBreaks) {
+  FormatStyle Style = getLLVMStyleWithColumns(50);
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  EXPECT_FALSE(Style.KeepListLineBreaks.Parameters);
+  EXPECT_FALSE(Style.KeepListLineBreaks.Arguments);
+  EXPECT_FALSE(Style.KeepListLineBreaks.BracedLists);
+
+  constexpr StringRef Input = "void process(int first, int second,\n"
+                              "             int third, int fourth, int fifth, "
+                              "int sixth);\n"
+                              "void call() {\n"
+                              "  connect(sender,\n"
+                              "          signal,\n"
+                              "          receiver,\n"
+                              "          slot_name_long);\n"
+                              "  connect(a,\n"
+                              "          b);\n"
+                              "  int values[] = {first_value,\n"
+                              "                  second_value,\n"
+                              "                  third_value};\n"
+                              "  int table[] = {1, 2, 3, 4, 5, 6, 7, 8,\n"
+                              "                 9, 10, 11, 12, 13, 14, 15, "
+                              "16,};\n"
+                              "  Type<first_type_argument,\n"
+                              "       second_type_argument> object;\n"
+                              "}";
+  // Off: the lists are bin-packed, the table is laid out in columns.
+  verifyFormat("void process(\n"
+               "    int first, int second, int third, int fourth,\n"
+               "    int fifth, int sixth);\n"
+               "void call() {\n"
+               "  connect(\n"
+               "      sender, signal, receiver, slot_name_long);\n"
+               "  connect(a, b);\n"
+               "  int values[] = {\n"
+               "      first_value, second_value, third_value};\n"
+               "  int table[] = {\n"
+               "      1, 2,  3,  4,  5,  6,  7,  8,\n"
+               "      9, 10, 11, 12, 13, 14, 15, 16,\n"
+               "  };\n"
+               "  Type<first_type_argument, second_type_argument>\n"
+               "      object;\n"
+               "}",
+               Input, Style);
+
+  // Each sub-option keeps the input's breaks after "(" or "{" and after the
+  // commas of its lists when they don't fit on one line; a list that fits is
+  // joined, template arguments are not affected.
+  FormatStyle Parameters = Style;
+  Parameters.KeepListLineBreaks.Parameters = true;
+  verifyFormat("void process(\n"
+               "    int first, int second,\n"
+               "    int third, int fourth, int fifth, int sixth);\n"
+               "void call() {\n"
+               "  connect(\n"
+               "      sender, signal, receiver, slot_name_long);\n"
+               "  connect(a, b);\n"
+               "  int values[] = {\n"
+               "      first_value, second_value, third_value};\n"
+               "  int table[] = {\n"
+               "      1, 2,  3,  4,  5,  6,  7,  8,\n"
+               "      9, 10, 11, 12, 13, 14, 15, 16,\n"
+               "  };\n"
+               "  Type<first_type_argument, second_type_argument>\n"
+               "      object;\n"
+               "}",
+               Input, Parameters);
+  FormatStyle Arguments = Style;
+  Arguments.KeepListLineBreaks.Arguments = true;
+  verifyFormat("void process(\n"
+               "    int first, int second, int third, int fourth,\n"
+               "    int fifth, int sixth);\n"
+               "void call() {\n"
+               "  connect(\n"
+               "      sender,\n"
+               "      signal,\n"
+               "      receiver,\n"
+               "      slot_name_long);\n"
+               "  connect(a, b);\n"
+               "  int values[] = {\n"
+               "      first_value, second_value, third_value};\n"
+               "  int table[] = {\n"
+               "      1, 2,  3,  4,  5,  6,  7,  8,\n"
+               "      9, 10, 11, 12, 13, 14, 15, 16,\n"
+               "  };\n"
+               "  Type<first_type_argument, second_type_argument>\n"
+               "      object;\n"
+               "}",
+               Input, Arguments);
+  // Braced lists: no column layout, and a trailing comma doesn't put each
+  // element on its own line; the author's rows stay.
+  FormatStyle BracedLists = Style;
+  BracedLists.KeepListLineBreaks.BracedLists = true;
+  verifyFormat("void process(\n"
+               "    int first, int second, int third, int fourth,\n"
+               "    int fifth, int sixth);\n"
+               "void call() {\n"
+               "  connect(\n"
+               "      sender, signal, receiver, slot_name_long);\n"
+               "  connect(a, b);\n"
+               "  int values[] = {\n"
+               "      first_value,\n"
+               "      second_value,\n"
+               "      third_value};\n"
+               "  int table[] = {\n"
+               "      1, 2, 3, 4, 5, 6, 7, 8,\n"
+               "      9, 10, 11, 12, 13, 14, 15, 16,\n"
+               "  };\n"
+               "  Type<first_type_argument, second_type_argument>\n"
+               "      object;\n"
+               "}",
+               Input, BracedLists);
+
+  // Code formatted with Parameters and Arguments off is not changed by them.
+  FormatStyle Both = Style;
+  Both.KeepListLineBreaks.Parameters = true;
+  Both.KeepListLineBreaks.Arguments = true;
+  const std::string Off = format(Input, Style);
+  EXPECT_EQ(Off, format(Off, Both));
+}
+
 TEST_F(FormatTest, RemoveEmptyLinesInUnwrappedLines) {
   auto Style = getLLVMStyle();
   Style.RemoveEmptyLinesInUnwrappedLines = true;

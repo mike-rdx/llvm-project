@@ -438,6 +438,14 @@ template <> struct MappingTraits<FormatStyle::KeepEmptyLinesStyle> {
   }
 };
 
+template <> struct MappingTraits<FormatStyle::KeepListLineBreaksStyle> {
+  static void mapping(IO &IO, FormatStyle::KeepListLineBreaksStyle &Value) {
+    IO.mapOptional("Parameters", Value.Parameters);
+    IO.mapOptional("Arguments", Value.Arguments);
+    IO.mapOptional("BracedLists", Value.BracedLists);
+  }
+};
+
 template <> struct ScalarEnumerationTraits<FormatStyle::LanguageKind> {
   static void enumeration(IO &IO, FormatStyle::LanguageKind &Value) {
     IO.enumCase(Value, "C", FormatStyle::LK_C);
@@ -1219,6 +1227,7 @@ template <> struct MappingTraits<FormatStyle> {
                    Style.KeepBinaryOperatorLineBreaks);
     IO.mapOptional("KeepEmptyLines", Style.KeepEmptyLines);
     IO.mapOptional("KeepFormFeed", Style.KeepFormFeed);
+    IO.mapOptional("KeepListLineBreaks", Style.KeepListLineBreaks);
     IO.mapOptional("KeepSpaceBeforeFunctionDeclarationParens",
                    Style.KeepSpaceBeforeFunctionDeclarationParens);
     IO.mapOptional("LambdaBodyIndentation", Style.LambdaBodyIndentation);
@@ -1758,6 +1767,11 @@ FormatStyle getLLVMStyle(FormatStyle::LanguageKind Language) {
       /*AtStartOfFile=*/true,
   };
   LLVMStyle.KeepFormFeed = false;
+  LLVMStyle.KeepListLineBreaks = {
+      /*Parameters=*/false,
+      /*Arguments=*/false,
+      /*BracedLists=*/false,
+  };
   LLVMStyle.KeepSpaceBeforeFunctionDeclarationParens = false;
   LLVMStyle.LambdaBodyIndentation = FormatStyle::LBI_Signature;
   LLVMStyle.LambdaHeaderOnStatementLine = FormatStyle::LHSL_Never;

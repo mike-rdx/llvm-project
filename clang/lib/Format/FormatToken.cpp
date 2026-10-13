@@ -187,6 +187,12 @@ void CommaSeparatedList::precomputeFormattingInfos(const FormatToken *Token) {
   if (Style.AlignAfterOpenBracket == FormatStyle::BAS_DontAlign)
     return;
 
+  // KeepListLineBreaks keeps the author's line breaks of braced lists instead
+  // of laying them out in columns. A column layout would also not be stable:
+  // formatting it again would keep its line breaks as the author's.
+  if (Style.KeepListLineBreaks.BracedLists && Token->is(tok::l_brace))
+    return;
+
   FormatToken *ItemBegin = Token->Next;
   while (ItemBegin->isTrailingComment())
     ItemBegin = ItemBegin->Next;

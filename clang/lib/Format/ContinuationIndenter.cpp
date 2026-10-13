@@ -586,6 +586,71 @@ static bool mustBreakBeforeSingleArgumentCall(
   return true;
 }
 
+// Returns the innermost unclosed bracket before Tok on its line, or nullptr.
+static const FormatToken *getEnclosingOpener(const FormatToken &Tok) {
+  for (const FormatToken *Prev = Tok.Previous; Prev; Prev = Prev->Previous) {
+    if (Prev->closesScope() && Prev->MatchingParen) {
+      Prev = Prev->MatchingParen;
+      continue;
+    }
+    if (Prev->opensScope())
+      return Prev;
+  }
+  return nullptr;
+}
+
+// Whether KeepListLineBreaks covers the list opened by Opener: a parameter
+// list of a function declaration, definition or lambda, the arguments of a
+// call, or a braced list.
+static bool isKeptList(const FormatToken &Opener, const AnnotatedLine &Line,
+                       const FormatStyle &Style) {
+  const auto &Keep = Style.KeepListLineBreaks;
+  // A brace inside a line that isn't a block opens a braced list; its block
+  // kind can still be unknown here.
+  if (Opener.is(tok::l_brace))
+    return Keep.BracedLists && Opener.isNot(BK_Block) &&
+           Opener.isNot(TT_LambdaLBrace);
+  if (Opener.isNot(tok::l_paren))
+    return false;
+  if (Opener.isOneOf(TT_FunctionDeclarationLParen, TT_LambdaDefinitionLParen) ||
+      (Opener.is(TT_OverloadedOperatorLParen) && Line.MightBeFunctionDecl)) {
+    return Keep.Parameters;
+  }
+  return Keep.Arguments && Opener.Previous && endsCallee(*Opener.Previous);
+}
+
+// Penalty for not breaking where KeepListLineBreaks keeps the input's line
+// break, like PenaltyIgnoredBinaryOperatorBreak.
+static constexpr unsigned PenaltyIgnoredListBreak = 1000;
+
+// Whether KeepListLineBreaks keeps the input's line break before
+// State.NextToken: the input had a line break there, right after the opening
+// bracket of a kept list or after one of its commas, and the line through the
+// list's closing bracket doesn't fit. Not breaking there costs
+// PenaltyIgnoredListBreak.
+static bool shouldKeepListBreak(const LineState &State,
+                                const FormatStyle &Style) {
+  const auto &Keep = Style.KeepListLineBreaks;
+  if ((!Keep.Parameters && !Keep.Arguments && !Keep.BracedLists) ||
+      Style.ColumnLimit == 0) {
+    return false;
+  }
+  const FormatToken &Current = *State.NextToken;
+  const FormatToken *Previous = Current.Previous;
+  if (Current.NewlinesBefore == 0 || Current.MustBreakBefore || !Previous)
+    return false;
+  const FormatToken *Opener =
+      Previous->is(tok::comma) ? getEnclosingOpener(*Previous) : Previous;
+  if (!Opener || !Opener->opensScope() || !Opener->MatchingParen ||
+      &Current == Opener->MatchingParen ||
+      !isKeptList(*Opener, *State.Line, Style)) {
+    return false;
+  }
+  return State.FirstIndent + getWidthThroughEnclosingExpression(
+                                 *State.Line, *Opener->MatchingParen->Previous) >
+         Style.ColumnLimit;
+}
+
 // Returns the opening brace of the lambda that LambdaHeaderOnStatementLine
 // applies to, or nullptr. The lambda must have a non-empty body and be the
 // last argument of a call that ends the statement (for IfFitsOnAssignment, a
@@ -1308,6 +1373,8 @@ unsigned ContinuationIndenter::addTokenToState(LineState &State, bool Newline,
   unsigned Penalty = 0;
   if (!Newline && shouldKeepBinaryOperatorBreak(State, Style))
     Penalty += PenaltyIgnoredBinaryOperatorBreak;
+  if (!Newline && shouldKeepListBreak(State, Style))
+    Penalty += PenaltyIgnoredListBreak;
   if (Newline)
     Penalty += addTokenOnNewLine(State, DryRun);
   else
@@ -2592,12 +2659,18 @@ void ContinuationIndenter::moveStatePastScopeOpener(LineState &State,
       NewIndent = CurrentState.LastSpace + Style.ContinuationIndentWidth;
     }
     const FormatToken *NextNonComment = Current.getNextNonComment();
-    AvoidBinPacking = EndsInComma || Current.is(TT_DictLiteral) ||
+    // With KeepListLineBreaks, a trailing comma doesn't put each element of a
+    // braced list on its own line: the author's line breaks decide, e.g. the
+    // rows of a table.
+    const bool OnePerLineForComma =
+        EndsInComma &&
+        !(Style.KeepListLineBreaks.BracedLists && Current.is(tok::l_brace));
+    AvoidBinPacking = OnePerLineForComma || Current.is(TT_DictLiteral) ||
                       Style.isProto() || !Style.BinPackArguments ||
                       (NextNonComment && NextNonComment->isOneOf(
                                              TT_DesignatedInitializerPeriod,
                                              TT_DesignatedInitializerLSquare));
-    BreakBeforeParameter = EndsInComma;
+    BreakBeforeParameter = OnePerLineForComma;
     if (Current.ParameterCount > 1)
       NestedBlockIndent = std::max(NestedBlockIndent, State.Column + 1);
   } else {

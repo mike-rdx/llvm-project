@@ -3428,6 +3428,43 @@ struct FormatStyle {
   /// \version 20
   bool KeepFormFeed;
 
+  /// In a list that does not fit on one line, the input's line breaks after
+  /// the opening ``(`` or ``{`` and after the commas between the elements are
+  /// kept: not breaking there costs a high penalty, so a list the author wrote
+  /// one element per line stays that way. Breaks are still added where a line
+  /// would exceed ``ColumnLimit``, and other rules (e.g. ``AlignAfterOpenBracket``
+  /// and the indentation) apply as usual. Code formatted with ``Parameters``
+  /// and ``Arguments`` off is not changed by formatting it again with them
+  /// on; this does not hold for ``BracedLists``, which replaces the column
+  /// layout of braced lists.
+  /// \code
+  ///    true:                                 false:
+  ///    const char *const titles[] = {        const char *const titles[] = {
+  ///        QT_TR_NOOP("File"),                   QT_TR_NOOP("File"), QT_TR_NOOP("Transparency"),
+  ///        QT_TR_NOOP("Transparency"),           QT_TR_NOOP("Left")};
+  ///        QT_TR_NOOP("Left")};
+  /// \endcode
+  struct KeepListLineBreaksStyle {
+    /// Keep the breaks in the parameter lists of function declarations and
+    /// definitions, including lambdas.
+    bool Parameters;
+    /// Keep the breaks in the argument lists of calls, including macros and
+    /// constructor calls.
+    bool Arguments;
+    /// Keep the breaks in braced lists (initializer lists). Braced lists are
+    /// then never laid out in columns, and a trailing comma no longer puts
+    /// each element on its own line.
+    bool BracedLists;
+    bool operator==(const KeepListLineBreaksStyle &R) const {
+      return Parameters == R.Parameters && Arguments == R.Arguments &&
+             BracedLists == R.BracedLists;
+    }
+  };
+
+  /// Which lists keep the line breaks of the input.
+  /// \version 21
+  KeepListLineBreaksStyle KeepListLineBreaks;
+
   /// If ``true``, the space before the parameter list of a function
   /// declaration or definition (including an overloaded operator or a template
   /// specialization) is kept as in the input: a space stays, no space stays
@@ -5716,6 +5753,7 @@ struct FormatStyle {
            KeepBinaryOperatorLineBreaks == R.KeepBinaryOperatorLineBreaks &&
            KeepEmptyLines == R.KeepEmptyLines &&
            KeepFormFeed == R.KeepFormFeed &&
+           KeepListLineBreaks == R.KeepListLineBreaks &&
            KeepSpaceBeforeFunctionDeclarationParens ==
                R.KeepSpaceBeforeFunctionDeclarationParens &&
            Language == R.Language &&

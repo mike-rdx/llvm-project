@@ -4913,6 +4913,42 @@ the configuration (without a prefix: ``Auto``).
   replaced with a single newline and form feed followed by the remaining
   newlines.
 
+.. _KeepListLineBreaks:
+
+**KeepListLineBreaks** (``KeepListLineBreaksStyle``) :versionbadge:`clang-format 21` :ref:`¶ <KeepListLineBreaks>`
+  Which lists keep the line breaks of the input.
+
+  Nested configuration flags:
+
+  In a list that does not fit on one line, the input's line breaks after
+  the opening ``(`` or ``{`` and after the commas between the elements are
+  kept: not breaking there costs a high penalty, so a list the author wrote
+  one element per line stays that way. Breaks are still added where a line
+  would exceed ``ColumnLimit``, and other rules (e.g. ``AlignAfterOpenBracket``
+  and the indentation) apply as usual. Code formatted with ``Parameters``
+  and ``Arguments`` off is not changed by formatting it again with them
+  on; this does not hold for ``BracedLists``, which replaces the column
+  layout of braced lists.
+
+  .. code-block:: c++
+
+     true:                                 false:
+     const char *const titles[] = {        const char *const titles[] = {
+         QT_TR_NOOP("File"),                   QT_TR_NOOP("File"), QT_TR_NOOP("Transparency"),
+         QT_TR_NOOP("Transparency"),           QT_TR_NOOP("Left")};
+         QT_TR_NOOP("Left")};
+
+  * ``bool Parameters`` Keep the breaks in the parameter lists of function declarations and
+    definitions, including lambdas.
+
+  * ``bool Arguments`` Keep the breaks in the argument lists of calls, including macros and
+    constructor calls.
+
+  * ``bool BracedLists`` Keep the breaks in braced lists (initializer lists). Braced lists are
+    then never laid out in columns, and a trailing comma no longer puts
+    each element on its own line.
+
+
 .. _KeepSpaceBeforeFunctionDeclarationParens:
 
 **KeepSpaceBeforeFunctionDeclarationParens** (``Boolean``) :versionbadge:`clang-format 21` :ref:`¶ <KeepSpaceBeforeFunctionDeclarationParens>`

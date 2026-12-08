@@ -23765,6 +23765,131 @@ TEST_F(FormatTest, BreakPenaltyAfterForLoopLParen) {
                Style);
 }
 
+TEST_F(FormatTest, BreakAroundMemberAccess) {
+  auto Style = getLLVMStyleWithColumns(40);
+  EXPECT_EQ(Style.BreakAroundMemberAccess, FormatStyle::BAMS_Before);
+  constexpr StringRef QtChain =
+      "tr(\"long long long message\").arg(first_value).arg(second_value);";
+  verifyFormat("tr(\"long long long message\")\n"
+               "    .arg(first_value)\n"
+               "    .arg(second_value);",
+               QtChain, Style);
+
+  Style.BreakAroundMemberAccess = FormatStyle::BAMS_After;
+  verifyFormat("tr(\"long long long message\").\n"
+               "    arg(first_value).\n"
+               "    arg(second_value);",
+               QtChain, Style);
+  verifyFormat("ptr->initialize(first_parameter)->\n"
+               "    configure(second_parameter)->\n"
+               "    finish();",
+               Style);
+  verifyFormat("ptr->first(/* some long argument */ x).\n"
+               "    follow_up(y)->\n"
+               "    finish();",
+               Style);
+  verifyFormat("obj.first_long_member.\n"
+               "    second_long_member.\n"
+               "    third_long_member;",
+               Style);
+  verifyFormat("outerFunction(\n"
+               "    tr(\"long long long message\").\n"
+               "        arg(replacement_value));",
+               Style);
+  verifyFormat("tr(\"%1\").arg(value);", Style);
+  verifyFormat("ptr->reset();", Style);
+  verifyFormat("obj. // explanatory comment\n"
+               "    method();",
+               "obj.// explanatory comment\nmethod();", Style);
+  verifyFormat("obj // explanatory comment\n"
+               "    .method();",
+               "obj // explanatory comment\n.method();", Style);
+
+  // These tokens are unrelated to member access.
+  const auto Before = getLLVMStyleWithColumns(40);
+  for (StringRef Code :
+       {"auto longFunctionName(int argument) -> LongReturnType;",
+        "struct S s = {.first_long_member = 1, .second_long_member = 2};",
+        "auto lambda = [](int parameter) -> LongReturnType { return {}; };",
+        "auto value = object->*very_long_pointer_to_member_name;"}) {
+    EXPECT_EQ(format(Code, Before), format(Code, Style));
+  }
+}
+
+TEST_F(FormatTest, BreakAroundMemberAccessKeepsRequiredBreaks) {
+  auto Style = getLLVMStyleWithColumns(40);
+  Style.BreakAroundMemberAccess = FormatStyle::BAMS_After;
+  verifyFormat("void f() {\n"
+               "  int x = a /* line 1\n"
+               "             * line 2 */\n"
+               "              .b(1, 2);\n"
+               "}",
+               "void f() {\n"
+               "int x =   a /* line 1\n"
+               " * line 2 */   .   b(  1 , 2  );\n"
+               "}",
+               Style);
+  // The baseline can vary the indent on a second pass after reflow, so
+  // compare the first pass with Before.
+  constexpr StringRef Reflow =
+      "void f() {\n"
+      "int x = ptr /* this is a very long block comment that "
+      "exceeds column limit */ ->   b(  1 , 2  );\n"
+      "}";
+  auto Before = Style;
+  Before.BreakAroundMemberAccess = FormatStyle::BAMS_Before;
+  EXPECT_EQ(format(Reflow, Before), format(Reflow, Style));
+  verifyFormat("obj // comment\n"
+               "    .very_long_first_method(arg1).\n"
+               "    second_method();",
+               "obj // comment\n"
+               ".very_long_first_method(arg1).second_method();",
+               Style);
+  verifyFormat("outerFunction(obj // comment\n"
+               "                  .method());",
+               "outerFunction(obj // comment\n"
+               ".method());",
+               Style);
+  verifyFormat("EXPECT_CALL(\n"
+               "    SomeLongParameter) // comment\n"
+               "    .Times(1);",
+               "EXPECT_CALL(SomeLongParameter) // comment\n"
+               ".Times( 1 );",
+               Style);
+  verifyFormat("obj.first_long_call(a).\n"
+               "    second_long_call(b) // comment\n"
+               "    .third_very_long_call_name_1234(\n"
+               "        arg1).\n"
+               "    fourth();",
+               "obj.first_long_call(a).second_long_call(b) // comment\n"
+               ".third_very_long_call_name_1234(arg1).fourth();",
+               Style);
+  verifyFormat("obj.first_long_call(a).\n"
+               "    second_long_call(b)\n\n"
+               "    .third_very_long_call_name_1234(\n"
+               "        arg1).\n"
+               "    fourth();",
+               "obj.first_long_call(a).second_long_call(b)\n\n"
+               ".third_very_long_call_name_1234(arg1).fourth();",
+               Style);
+}
+
+TEST_F(FormatTest, BreakAroundMemberAccessKeepsChainIndent) {
+  auto Style = getLLVMStyleWithColumns(35);
+  Style.BreakAroundMemberAccess = FormatStyle::BAMS_After;
+  verifyFormat("a()->b()->\n"
+               "    very_long_method_name_here();",
+               Style);
+  verifyFormat("aa().b().\n"
+               "    very_long_method_name_here();",
+               Style);
+  Style.ColumnLimit = 40;
+  verifyFormat("p->first_call(\n"
+               "     very_long_argument_that_exceeds_limit)->\n"
+               "    second();",
+               Style);
+}
+
 TEST_F(FormatTest, BreakPenaltyBeforeMemberAccess) {
   auto Style = getLLVMStyle();
   EXPECT_EQ(Style.PenaltyBreakBeforeMemberAccess, 150u);

@@ -1,7 +1,7 @@
 # rdx clang-format
 
 This fork of [llvm/llvm-project](https://github.com/llvm/llvm-project) carries a modified
-clang-format for the rdx code base. It adds eight style options that the rdx coding rules need and
+clang-format for the rdx code base. It adds nine style options that the rdx coding rules need and
 that upstream clang-format does not have, plus one backported upstream change, which the fork
 extends with a `WithoutName` sub-option and lambda return types.
 
@@ -347,6 +347,32 @@ after the outer `(` when it doesn't fit on its line; the inner call is then laid
   call nested deeper inside the inner call can move further and end up over the limit (see "Known
   limitations").
 
+### BreakAroundMemberAccess
+
+```yaml
+BreakAroundMemberAccess: Before  # default
+BreakAroundMemberAccess: After
+```
+
+In C, C++, and Objective-C, `After` keeps `.` and `->` at the end of the line
+when clang-format wraps at a member access. The following member starts the
+continuation line. An expression that fits on a single line stays together.
+Required breaks before an operator, such as after a line comment or at a
+preserved blank line, take precedence.
+
+```cpp
+// Before
+tr("A message with a placeholder: %1")
+    .arg(replacement_value);
+
+// After
+tr("A message with a placeholder: %1").
+    arg(replacement_value);
+```
+
+`PenaltyBreakBeforeMemberAccess` still influences the choice between wrapping
+at a member access and breaking elsewhere.
+
 ### KeepListLineBreaks
 
 ```yaml
@@ -498,7 +524,7 @@ cmake --build build-codex --config Release --target clang-format FormatTests
 
 ## Tests
 
-All 1,231 `FormatTests` pass. The new options are covered by these tests in
+All 1,234 `FormatTests` pass. The new options are covered by these tests in
 `clang/unittests/Format/FormatTest.cpp`:
 
 | Test | Covers |
@@ -515,6 +541,8 @@ All 1,231 `FormatTests` pass. The new options are covered by these tests in
 | `KeepSpaceBeforeFunctionDeclarationParens` | default `false` normalizes; `true` keeps the spacing of declarations, definitions, constructors, destructors and operators, not of calls and lambdas; explicit specializations (also a member definition) vs. a call with template arguments; unnamed user-defined parameter types with `void`, `virtual`, `const`, `->`, `override`, `= 0`, `= default`, vs. calls, direct initialization and the ambiguous `Event make (Event);`; attributes (`[[deprecated(...)]]`, `__declspec(...)`, `[[nodiscard]] virtual`, `inline virtual`), spaced and unspaced, vs. a variable with an attribute; `SpaceBeforeParens: Always` still applies to calls and lambdas |
 | `BreakAfterFunctionDeclarationOpenParen` | default `Never`; `IfOverLimit` breaks after `(` in a declaration, a constructor with an initializer, a definition and an operator; a `//` comment inside the parameters; a lambda body in a default argument (wrapped, with a comment, on one line; the function body not counted); unaffected: fitting declarations, `()`, `(void)`, a trailing comment, a requires clause, several variables, a `#pragma`; a trailing return type stays with `)` when the rest fits |
 | `BreakBeforeSingleArgumentCall` | default `Never`; `IfOverLimit` breaks after the outer `(` for a member call, a call with template arguments, a chain, nested calls (staircase), a `//` comment inside the arguments; unaffected: a call that fits, an expression or several arguments, `new`, a long string literal the break would push over the limit, a multi-line lambda body, a `#pragma` |
+| `BreakAroundMemberAccess` | default `Before`; `After` wraps dot, arrow, and mixed chains; covers nested calls, field access, comments, short chains, and trailing return arrows |
+| `BreakAroundMemberAccessKeepsRequiredBreaks`, `BreakAroundMemberAccessKeepsChainIndent` | breaks required by block or line comments and preserved blank lines; indentation of short chain prefixes and wrapped member-call arguments |
 | `AccessSpecifierMacros` | default empty breaks the specifier apart; with the macro: `private` and `protected` specifiers on a line of their own, offset, no space before `:`, empty line before (`Always`) or not (`Never`); `public slots:` unchanged; the macro not followed by a colon |
 | `KeepListLineBreaks` | defaults off; with each sub-option: kept breaks in parameter lists, argument lists and braced lists, the other kinds unchanged, template arguments unchanged, a fitting list joined; braced lists without column layout, a trailing comma keeping the author's rows; output formatted with `Parameters` and `Arguments` off unchanged by them |
 | `ReturnTypeAlignment` | the backported `ReturnType` tests, plus lambda trailing return types |
@@ -536,6 +564,7 @@ KeepBinaryOperatorLineBreaks: true    # switched off by the rdx scripts for agen
 KeepSpaceBeforeFunctionDeclarationParens: true   # likewise
 BreakAfterFunctionDeclarationOpenParen: IfOverLimit
 BreakBeforeSingleArgumentCall: IfOverLimit
+BreakAroundMemberAccess: After
 AccessSpecifierMacros: [VISIBLE_FROM_TESTS]
 KeepListLineBreaks:   # Parameters and Arguments switched off by the rdx scripts for agent-written code
   Parameters: true
@@ -635,6 +664,13 @@ Measured on the C++ files of the main rdx solution with the rdx configuration:
   On the rdx code base this happens nowhere: the option adds no line over 120 columns.
 - Some files need two formatting passes because of comment re-wrapping. This is upstream
   behaviour, not caused by these changes.
+- With `BreakAroundMemberAccess: After`, comments next to an operator can affect wrap
+  placement and continuation indentation. For example, a required break before an operator
+  may keep an earlier binary operand on its line, and a block comment between a line
+  comment and the operator may change how later links align. Reflowing a block comment
+  after an operator can also require a second pass in `After` mode.
+- Nested C99 designated initializers such as `.outer.inner = value` can wrap like a member
+  access because clang-format recognizes the first dot as a designator.
 
 ## Updating to a newer LLVM
 

@@ -4381,7 +4381,7 @@ unsigned TokenAnnotator::splitPenalty(const AnnotatedLine &Line,
     return 2;
   }
 
-  if (Right.isMemberAccess()) {
+  if (const auto *MemberAccess = Right.getMemberAccessOperatorAtBreak(Style)) {
     // Breaking before the "./->" of a chained call/member access is reasonably
     // cheap, as formatting those with one call per line is generally
     // desirable. In particular, it should be cheaper to break before the call
@@ -4401,7 +4401,7 @@ unsigned TokenAnnotator::splitPenalty(const AnnotatedLine &Line,
     //
     //   aaaaaaa
     //       .aaaaaaaaa.bbbbbbbb(cccccccc);
-    const auto *NextOperator = Right.NextOperator;
+    const auto *NextOperator = MemberAccess->NextOperator;
     const auto Penalty = Style.PenaltyBreakBeforeMemberAccess;
     return NextOperator && NextOperator->Previous->closesScope()
                ? std::min(Penalty, 35u)
@@ -6197,6 +6197,16 @@ bool TokenAnnotator::mustBreakBefore(const AnnotatedLine &Line,
 bool TokenAnnotator::canBreakBefore(const AnnotatedLine &Line,
                                     const FormatToken &Right) const {
   const FormatToken &Left = *Right.Previous;
+  if (Right.breaksAfterMemberAccess(Style))
+    // Comment reflow can require a break here. The indenter decides whether
+    // it is needed once the comment has been formatted.
+    return Left.is(TT_BlockComment);
+  if (Right.isNot(tok::comment)) {
+    const auto *MemberAccess = Right.getMemberAccessOperatorAtBreak(Style);
+    if (MemberAccess && MemberAccess != &Right)
+      return true;
+  }
+
   // Language-specific stuff.
   if (Style.isCSharp()) {
     if (Left.isOneOf(TT_CSharpNamedArgumentColon, TT_AttributeColon) ||

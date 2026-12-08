@@ -423,6 +423,10 @@ struct LineState {
   /// \c true if \p NextToken should not continue this line.
   bool NoContinuation;
 
+  /// A moved member access operator had to start a line. Keep it with the
+  /// following member, even if comments appear between them.
+  bool WrappedBeforeMemberAccess = false;
+
   /// The \c NestingLevel at the start of this line.
   unsigned StartOfLineLevel;
 
@@ -497,6 +501,8 @@ struct LineState {
       return Column < Other.Column;
     if (NoContinuation != Other.NoContinuation)
       return NoContinuation;
+    if (WrappedBeforeMemberAccess != Other.WrappedBeforeMemberAccess)
+      return WrappedBeforeMemberAccess;
     if (StartOfLineLevel != Other.StartOfLineLevel)
       return StartOfLineLevel < Other.StartOfLineLevel;
     if (LowestLevelOnLine != Other.LowestLevelOnLine)

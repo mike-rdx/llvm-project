@@ -128,6 +128,34 @@ static bool startsSegmentOfBuilderTypeCall(const FormatToken &Tok) {
   return Tok.isMemberAccess() && Tok.Previous && Tok.Previous->closesScope();
 }
 
+static bool mustBreakBeforeMovedMemberAccess(const LineState &State,
+                                            const FormatStyle &Style) {
+  const FormatToken &Current = *State.NextToken;
+  if (!Current.breaksAfterMemberAccess(Style))
+    return false;
+  const auto *Previous = Current.Previous;
+  return Current.MustBreakBefore || State.NoContinuation ||
+         (Previous && Previous->is(TT_BlockComment) && Previous->IsMultiline);
+}
+
+static const FormatToken *getMemberAccessOperatorAtBreak(
+    const FormatToken &Tok, const LineState &State, const FormatStyle &Style) {
+  if (&Tok == State.NextToken && mustBreakBeforeMovedMemberAccess(State, Style))
+    return &Tok;
+  const auto *Op = Tok.getMemberAccessOperatorAtBreak(Style);
+  if (Op && Op != &Tok && State.WrappedBeforeMemberAccess)
+    return nullptr;
+  return Op;
+}
+
+// For builder-chain heuristics, use the column before the operator when it
+// has just been consumed. The line's actual width still includes the operator.
+static unsigned getMemberAccessBreakColumn(const LineState &State,
+                                           const FormatToken &Op) {
+  return State.Column -
+         (State.NextToken->Previous == &Op ? Op.ColumnWidth : 0);
+}
+
 // Returns \c true if \c Token in an alignable binary operator
 static bool isAlignableBinaryOperator(const FormatToken &Token) {
   // No need to align binary operators that only have two operands.
@@ -958,6 +986,15 @@ bool ContinuationIndenter::canBreak(const LineState &State) {
                                       getColumnLimit(State))) {
     return false;
   }
+  if (Current.breaksAfterMemberAccess(Style))
+    return mustBreakBeforeMovedMemberAccess(State, Style);
+  if (State.WrappedBeforeMemberAccess && !Current.MustBreakBefore &&
+      !State.NoContinuation &&
+      !(Previous.is(TT_BlockComment) && Previous.IsMultiline)) {
+    const auto *Op = Current.getPreviousNonComment();
+    if (Op && Op->breaksAfterMemberAccess(Style))
+      return false;
+  }
   if (!Current.CanBreakBefore && !(CurrentState.BreakBeforeClosingBrace &&
                                    Current.closesBlockOrBlockTypeList(Style))) {
     return false;
@@ -980,7 +1017,8 @@ bool ContinuationIndenter::canBreak(const LineState &State) {
       State.LowestLevelOnLine < Current.NestingLevel) {
     return false;
   }
-  if (Current.isMemberAccess() && CurrentState.ContainsUnwrappedBuilder)
+  if (getMemberAccessOperatorAtBreak(Current, State, Style) &&
+      CurrentState.ContainsUnwrappedBuilder)
     return false;
 
   // Don't create a 'hanging' indent if there are multiple blocks in a single
@@ -1058,6 +1096,8 @@ bool ContinuationIndenter::mustBreak(const LineState &State) {
   if (isInLambdaHeaderOnLine(State, Current))
     return false;
   if (isBraceOfLambdaWithHeaderOnLine(State, Current))
+    return true;
+  if (mustBreakBeforeMovedMemberAccess(State, Style))
     return true;
   if (Style.BraceWrapping.BeforeLambdaBody && Current.CanBreakBefore &&
       Current.is(TT_LambdaLBrace) && Previous.isNot(TT_LineComment)) {
@@ -1163,24 +1203,37 @@ bool ContinuationIndenter::mustBreak(const LineState &State) {
   }
 
   unsigned NewLineColumn = getNewLineColumn(State);
-  if (Current.isMemberAccess() && Style.ColumnLimit != 0 &&
-      State.Column + getLengthToNextOperator(Current) > Style.ColumnLimit &&
-      (State.Column > NewLineColumn ||
-       Current.NestingLevel < State.StartOfLineLevel)) {
-    return true;
-  }
+  if (const auto *MemberAccess =
+          getMemberAccessOperatorAtBreak(Current, State, Style)) {
+    const unsigned BreakColumn =
+        getMemberAccessBreakColumn(State, *MemberAccess);
+    unsigned SegmentLength = getLengthToNextOperator(*MemberAccess);
+    if (MemberAccess != &Current && MemberAccess->NextOperator &&
+        !MemberAccess->NextOperator->breaksAfterMemberAccess(Style)) {
+      // The measured segment ends at the end of the next operator, which
+      // belongs to the next line if it still breaks before the operator.
+      SegmentLength -= MemberAccess->NextOperator->ColumnWidth;
+    }
+    if (Style.ColumnLimit != 0 &&
+        State.Column + SegmentLength > Style.ColumnLimit &&
+        (BreakColumn > NewLineColumn ||
+         Current.NestingLevel < State.StartOfLineLevel)) {
+      return true;
+    }
 
-  if (startsSegmentOfBuilderTypeCall(Current) &&
-      (CurrentState.CallContinuation != 0 ||
-       CurrentState.BreakBeforeParameter) &&
-      // JavaScript is treated different here as there is a frequent pattern:
-      //   SomeFunction(function() {
-      //     ...
-      //   }.bind(...));
-      // FIXME: We should find a more generic solution to this problem.
-      !(State.Column <= NewLineColumn && Style.isJavaScript()) &&
-      !(Previous.closesScopeAfterBlock() && State.Column <= NewLineColumn)) {
-    return true;
+    if (startsSegmentOfBuilderTypeCall(*MemberAccess) &&
+        (CurrentState.CallContinuation != 0 ||
+         CurrentState.BreakBeforeParameter) &&
+        // JavaScript is treated different here as there is a frequent pattern:
+        //   SomeFunction(function() {
+        //     ...
+        //   }.bind(...));
+        // FIXME: We should find a more generic solution to this problem.
+        !(BreakColumn <= NewLineColumn && Style.isJavaScript()) &&
+        !(MemberAccess->Previous->closesScopeAfterBlock() &&
+          BreakColumn <= NewLineColumn)) {
+      return true;
+    }
   }
 
   // If the template declaration spans multiple lines, force wrap before the
@@ -1348,8 +1401,6 @@ unsigned ContinuationIndenter::addTokenToState(LineState &State, bool Newline,
   const FormatToken &Previous = *State.NextToken->Previous;
 
   assert(!State.Stack.empty());
-  State.NoContinuation = false;
-
   if (Current.is(TT_ImplicitStringLiteral) &&
       (!Previous.Tok.getIdentifierInfo() ||
        Previous.Tok.getIdentifierInfo()->getPPKeywordID() ==
@@ -1610,23 +1661,22 @@ void ContinuationIndenter::addTokenOnCurrentLine(LineState &State, bool DryRun,
   if (mustBreakBinaryOperation(Current, Style))
     CurrentState.NoLineBreak = true;
 
-  if (startsSegmentOfBuilderTypeCall(Current) &&
-      State.Column > getNewLineColumn(State)) {
-    CurrentState.ContainsUnwrappedBuilder = true;
-  }
-
   if (Current.is(TT_LambdaArrow) && Style.isJava())
     CurrentState.NoLineBreak = true;
-  if (Current.isMemberAccess() && Previous.is(tok::r_paren) &&
-      (Previous.MatchingParen &&
-       (Previous.TotalLength - Previous.MatchingParen->TotalLength > 10))) {
-    // If there is a function call with long parameters, break before trailing
-    // calls. This prevents things like:
-    //   EXPECT_CALL(SomeLongParameter).Times(
-    //       2);
-    // We don't want to do this for short parameters as they can just be
-    // indexes.
-    CurrentState.NoLineBreak = true;
+  if (const auto *MemberAccess =
+          getMemberAccessOperatorAtBreak(Current, State, Style)) {
+    if (startsSegmentOfBuilderTypeCall(*MemberAccess) &&
+        getMemberAccessBreakColumn(State, *MemberAccess) >
+            getNewLineColumn(State)) {
+      CurrentState.ContainsUnwrappedBuilder = true;
+    }
+    const auto *Base = MemberAccess->Previous;
+    if (Base && Base->is(tok::r_paren) && Base->MatchingParen &&
+        Base->TotalLength - Base->MatchingParen->TotalLength > 10) {
+      // Prefer a chain break to wrapping inside a trailing call when the
+      // preceding call has long parameters.
+      CurrentState.NoLineBreak = true;
+    }
   }
 
   // Don't allow the RHS of an operator to be split over multiple lines unless
@@ -1792,7 +1842,7 @@ unsigned ContinuationIndenter::addTokenOnNewLine(LineState &State,
     CurrentState.NestedBlockIndent = State.Column;
   }
 
-  if (NextNonComment->isMemberAccess()) {
+  if (getMemberAccessOperatorAtBreak(*NextNonComment, State, Style)) {
     if (CurrentState.CallContinuation == 0)
       CurrentState.CallContinuation = State.Column;
   } else if (NextNonComment->is(TT_SelectorName)) {
@@ -2133,7 +2183,7 @@ unsigned ContinuationIndenter::getNewLineColumn(const LineState &State) {
     return State.StartOfStringLiteral;
   if (NextNonComment->is(tok::lessless) && CurrentState.FirstLessLess != 0)
     return CurrentState.FirstLessLess;
-  if (NextNonComment->isMemberAccess()) {
+  if (getMemberAccessOperatorAtBreak(*NextNonComment, State, Style)) {
     if (CurrentState.CallContinuation == 0)
       return ContinuationIndent;
     return CurrentState.CallContinuation;
@@ -2309,6 +2359,8 @@ unsigned ContinuationIndenter::moveStateToNextToken(LineState &State,
   const FormatToken &Current = *State.NextToken;
   auto &CurrentState = State.Stack.back();
 
+  State.NoContinuation = false;
+
   if (Current.is(TT_CSharpGenericTypeConstraint))
     CurrentState.IsCSharpGenericTypeConstraint = true;
   if (Current.isOneOf(tok::comma, TT_BinaryOperator))
@@ -2357,8 +2409,19 @@ unsigned ContinuationIndenter::moveStateToNextToken(LineState &State,
     State.LowestLevelOnLine =
         std::min(State.LowestLevelOnLine, Current.NestingLevel);
   }
-  if (Current.isMemberAccess())
-    CurrentState.StartOfFunctionCall = !Current.NextOperator ? 0 : State.Column;
+  if (Current.isMemberAccess()) {
+    CurrentState.StartOfFunctionCall =
+        Current.NextOperator ? State.Column : 0;
+  } else if (Newline) {
+    if (const auto *MemberAccess =
+            getMemberAccessOperatorAtBreak(Current, State, Style)) {
+      if (MemberAccess->NextOperator)
+        CurrentState.StartOfFunctionCall = State.Column;
+    }
+  }
+  if (Current.isNot(tok::comment))
+    State.WrappedBeforeMemberAccess =
+        Newline && Current.breaksAfterMemberAccess(Style);
   if (Current.is(TT_SelectorName))
     CurrentState.ObjCSelectorNameFound = true;
   if (Current.is(TT_CtorInitializerColon) &&

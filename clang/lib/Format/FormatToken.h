@@ -757,6 +757,27 @@ public:
                     TT_LambdaArrow, TT_LeadingJavaAnnotation);
   }
 
+  bool breaksAfterMemberAccess(const FormatStyle &Style) const {
+    return Style.BreakAroundMemberAccess == FormatStyle::BAMS_After &&
+           Style.isCpp() && isOneOf(tok::period, tok::arrow) &&
+           isNot(TT_OverloadedOperator) && isMemberAccess();
+  }
+
+  /// Returns the member access operator for a break before this token.
+  const FormatToken *getMemberAccessOperatorAtBreak(
+      const FormatStyle &Style) const {
+    if (isMemberAccess() &&
+        (MustBreakBefore || !breaksAfterMemberAccess(Style)))
+      return this;
+    if (Style.BreakAroundMemberAccess == FormatStyle::BAMS_After &&
+        isNot(tok::comment)) {
+      const auto *Op = getPreviousNonComment();
+      if (Op && !Op->MustBreakBefore && Op->breaksAfterMemberAccess(Style))
+        return Op;
+    }
+    return nullptr;
+  }
+
   bool isPointerOrReference() const {
     return isOneOf(tok::star, tok::amp, tok::ampamp);
   }

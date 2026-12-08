@@ -2926,6 +2926,24 @@ the configuration (without a prefix: ``Auto``).
 
 
 
+.. _BreakAroundMemberAccess:
+
+**BreakAroundMemberAccess** (``MemberAccessBreakStyle``) :versionbadge:`clang-format 21` :ref:`¶ <BreakAroundMemberAccess>`
+  Where to break when wrapping at a member access operator (``.`` or
+  ``->``) in C, C++, or Objective-C. This option does not require a break
+  in a chain that fits on one line. Required breaks before the operator,
+  such as after a line comment, take precedence.
+
+  Possible values:
+
+  * ``BAMS_Before`` (in configuration: ``Before``)
+    Break before the operator.
+
+  * ``BAMS_After`` (in configuration: ``After``)
+    Break after the operator.
+
+
+
 .. _BreakArrays:
 
 **BreakArrays** (``Boolean``) :versionbadge:`clang-format 16` :ref:`¶ <BreakArrays>`
@@ -5570,7 +5588,8 @@ the configuration (without a prefix: ``Auto``).
 .. _PenaltyBreakBeforeMemberAccess:
 
 **PenaltyBreakBeforeMemberAccess** (``Unsigned``) :versionbadge:`clang-format 20` :ref:`¶ <PenaltyBreakBeforeMemberAccess>`
-  The penalty for breaking before a member access operator (``.``, ``->``).
+  The penalty for breaking at a member access operator (``.``, ``->``).
+  ``BreakAroundMemberAccess`` selects which side of the operator to break on.
 
 .. _PenaltyBreakComment:
 

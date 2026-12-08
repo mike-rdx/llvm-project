@@ -1796,6 +1796,21 @@ struct FormatStyle {
   /// \version 16
   bool BreakArrays;
 
+  /// The side of a member access operator on which to break.
+  enum MemberAccessBreakStyle : int8_t {
+    /// Break before the operator.
+    BAMS_Before,
+    /// Break after the operator.
+    BAMS_After,
+  };
+
+  /// Where to break when wrapping at a member access operator (``.`` or
+  /// ``->``) in C, C++, or Objective-C. This option does not require a break
+  /// in a chain that fits on one line. Required breaks before the operator,
+  /// such as after a line comment, take precedence.
+  /// \version 21
+  MemberAccessBreakStyle BreakAroundMemberAccess;
+
   /// The style of wrapping parameters on the same line (bin-packed) or
   /// on one line each.
   enum BinPackStyle : int8_t {
@@ -3974,7 +3989,8 @@ struct FormatStyle {
   /// \version 3.7
   unsigned PenaltyBreakBeforeFirstCallParameter;
 
-  /// The penalty for breaking before a member access operator (``.``, ``->``).
+  /// The penalty for breaking at a member access operator (``.``, ``->``).
+  /// ``BreakAroundMemberAccess`` selects which side of the operator to break on.
   /// \version 20
   unsigned PenaltyBreakBeforeMemberAccess;
 
@@ -5698,6 +5714,7 @@ struct FormatStyle {
            BreakAfterJavaFieldAnnotations == R.BreakAfterJavaFieldAnnotations &&
            BreakAfterReturnType == R.BreakAfterReturnType &&
            BreakArrays == R.BreakArrays &&
+           BreakAroundMemberAccess == R.BreakAroundMemberAccess &&
            BreakBeforeBinaryOperators == R.BreakBeforeBinaryOperators &&
            BreakBeforeBraces == R.BreakBeforeBraces &&
            BreakBeforeConceptDeclarations == R.BreakBeforeConceptDeclarations &&

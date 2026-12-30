@@ -90,7 +90,8 @@ private:
   unsigned moveStateToNextToken(LineState &State, bool DryRun, bool Newline);
 
   /// Update 'State' according to the next token's fake left parentheses.
-  void moveStatePastFakeLParens(LineState &State, bool Newline);
+  void moveStatePastFakeLParens(LineState &State, bool Newline,
+                                unsigned Column);
   /// Update 'State' according to the next token's fake r_parens.
   void moveStatePastFakeRParens(LineState &State);
 
@@ -484,6 +485,10 @@ struct LineState {
   /// Does not need to be considered for memoization because it doesn't change.
   const FormatToken *LambdaKeptOnOneLineStart = nullptr;
 
+  /// The opening brace of a lambda argument that needs a multiline layout
+  /// at the chosen argument indentation.
+  const FormatToken *MultilineLambdaLBrace = nullptr;
+
   /// The opening brace of the body of a lambda stored in a variable whose
   /// header starts on a line of its own (after "="), or \c nullptr. The brace
   /// and the body are aligned with that line (see
@@ -509,6 +514,8 @@ struct LineState {
       return LowestLevelOnLine < Other.LowestLevelOnLine;
     if (StartOfStringLiteral != Other.StartOfStringLiteral)
       return StartOfStringLiteral < Other.StartOfStringLiteral;
+    if (MultilineLambdaLBrace != Other.MultilineLambdaLBrace)
+      return MultilineLambdaLBrace < Other.MultilineLambdaLBrace;
     if (StoredLambdaLBrace != Other.StoredLambdaLBrace)
       return StoredLambdaLBrace < Other.StoredLambdaLBrace;
     if (StoredLambdaHeaderColumn != Other.StoredLambdaHeaderColumn)

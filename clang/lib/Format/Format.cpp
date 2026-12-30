@@ -1175,6 +1175,8 @@ template <> struct MappingTraits<FormatStyle> {
     IO.mapOptional("BreakBeforeBraces", Style.BreakBeforeBraces);
     IO.mapOptional("BreakBeforeInlineASMColon",
                    Style.BreakBeforeInlineASMColon);
+    IO.mapOptional("BreakBeforeMultilineLambdaArgument",
+                   Style.BreakBeforeMultilineLambdaArgument);
     IO.mapOptional("BreakBeforeSingleArgumentCall",
                    Style.BreakBeforeSingleArgumentCall);
     IO.mapOptional("BreakBeforeTemplateCloser",
@@ -1717,6 +1719,7 @@ FormatStyle getLLVMStyle(FormatStyle::LanguageKind Language) {
   LLVMStyle.BreakBeforeBraces = FormatStyle::BS_Attach;
   LLVMStyle.BreakBeforeConceptDeclarations = FormatStyle::BBCDS_Always;
   LLVMStyle.BreakBeforeInlineASMColon = FormatStyle::BBIAS_OnlyMultiline;
+  LLVMStyle.BreakBeforeMultilineLambdaArgument = false;
   LLVMStyle.BreakBeforeSingleArgumentCall = FormatStyle::BSACS_Never;
   LLVMStyle.BreakBeforeTemplateCloser = false;
   LLVMStyle.BreakBeforeTernaryOperators = true;

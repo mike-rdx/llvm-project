@@ -627,6 +627,128 @@ static const FormatToken *getEnclosingOpener(const FormatToken &Tok) {
   return nullptr;
 }
 
+static const FormatToken *getLambdaIntroducer(const FormatToken &LBrace) {
+  for (const FormatToken *T = LBrace.Previous; T; T = T->Previous) {
+    if (T->is(tok::r_square) && T->MatchingParen &&
+        T->MatchingParen->is(TT_LambdaLSquare)) {
+      return T->MatchingParen;
+    }
+    if (T->closesScope() && T->MatchingParen)
+      T = T->MatchingParen;
+  }
+  return nullptr;
+}
+
+// A comma or closing parenthesis after the body also occurs in initializer
+// lists, default parameters and comma expressions. Check both ends of the
+// argument, looking through any parentheses protecting a macro argument.
+static bool isLambdaCallArgument(const FormatToken &LSquare,
+                                 const FormatToken &RBrace) {
+  const auto *Before = LSquare.getPreviousNonComment();
+  const auto *After = RBrace.getNextNonComment();
+  while (Before && After && Before->is(tok::l_paren) &&
+         Before->MatchingParen == After) {
+    const auto *Prev = Before->getPreviousNonComment();
+    if (!Prev || !Prev->isOneOf(tok::comma, tok::l_paren))
+      break;
+    Before = Prev;
+    After = After->getNextNonComment();
+  }
+  if (!Before || !Before->isOneOf(tok::comma, tok::l_paren) || !After)
+    return false;
+  const auto *Open =
+      Before->is(tok::comma) ? getEnclosingOpener(*Before) : Before;
+  if (!Open || Open->isNot(tok::l_paren) ||
+      Open->isOneOf(TT_FunctionDeclarationLParen, TT_LambdaDefinitionLParen) ||
+      !(After->is(tok::comma) || After == Open->MatchingParen)) {
+    return false;
+  }
+  const auto *Callee = Open->getPreviousNonComment();
+  return Callee && endsCallee(*Callee);
+}
+
+// A wrapper protects commas in the capture list from the preprocessor.
+// The call's own opening parenthesis is not a wrapper.
+static bool hasLambdaWrapper(const FormatToken &LSquare,
+                             const FormatToken &RBrace) {
+  const auto *Open = LSquare.Previous;
+  if (!Open || Open->isNot(tok::l_paren) || !Open->MatchingParen ||
+      Open->MatchingParen->getPreviousNonComment() != &RBrace) {
+    return false;
+  }
+  const auto *Before = Open->getPreviousNonComment();
+  return Before && Before->isOneOf(tok::comma, tok::l_paren);
+}
+
+static bool isEligibleLambdaArgument(const FormatToken &Brace,
+                                     const LineState &State,
+                                     const FormatStyle &Style) {
+  if (!Style.BreakBeforeMultilineLambdaArgument || !Style.ColumnLimit ||
+      !Style.isCpp() || !Style.BraceWrapping.BeforeLambdaBody ||
+      Style.AllowShortLambdasOnASingleLine != FormatStyle::SLS_Inline ||
+      State.Line->InPPDirective || Brace.isNot(TT_LambdaLBrace) ||
+      Brace.Children.empty() || !Brace.MatchingParen) {
+    return false;
+  }
+  const auto *LSquare = getLambdaIntroducer(Brace);
+  if (!LSquare || !isLambdaCallArgument(*LSquare, *Brace.MatchingParen))
+    return false;
+
+  // Multiple statements already require a block. Only change their layout
+  // when a wrapper around the whole argument would add an extra indent.
+  if (Brace.Children.size() > 1)
+    return hasLambdaWrapper(*LSquare, *Brace.MatchingParen);
+  return Brace.Children.front()->Last->isNot(tok::comment);
+}
+
+// Return the opening brace if a lambda argument would wrap at Column. Include
+// parentheses protecting a macro argument and the unbreakable suffix (e.g.
+// "});"). The argument column can change after an enclosing assignment wraps.
+static const FormatToken *getMultilineLambdaLBrace(const LineState &State,
+                                                   const FormatStyle &Style,
+                                                   unsigned Column) {
+  const FormatToken &Start = *State.NextToken;
+  if (!Style.BreakBeforeMultilineLambdaArgument ||
+      !Start.isOneOf(TT_LambdaLSquare, tok::l_paren)) {
+    return nullptr;
+  }
+  const auto *Prev = Start.getPreviousNonComment();
+  if (!Prev || !Prev->isOneOf(tok::comma, tok::l_paren))
+    return nullptr;
+  const FormatToken *LSquare = &Start;
+  while (LSquare && LSquare->is(tok::l_paren))
+    LSquare = LSquare->getNextNonComment();
+  if (!LSquare || LSquare->isNot(TT_LambdaLSquare))
+    return nullptr;
+  const auto *End = getLambdaHeaderEnd(*LSquare, Style);
+  const auto *Brace = End ? End->Next : nullptr;
+  if (!Brace || !isEligibleLambdaArgument(*Brace, State, Style))
+    return nullptr;
+
+  // The joined width alone cannot account for a forced line break in
+  // the header (e.g. a line comment between two parameters).
+  for (const auto *Tok = &Start; Tok && Tok != Brace; Tok = Tok->Next)
+    if (Tok->IsMultiline || (Tok != &Start && Tok->MustBreakBefore))
+      return Brace;
+
+  const auto &Close = *Brace->MatchingParen;
+  const unsigned Length = getJoinedLength(Start, Close);
+  if (Length == UINT_MAX ||
+      Column + Length + Close.UnbreakableTailLength > Style.ColumnLimit) {
+    return Brace;
+  }
+  return nullptr;
+}
+
+// Keep the opening parenthesis with the capture list when the argument wraps.
+static bool startsParenthesizedLambdaArgument(const LineState &State) {
+  const auto *Brace = State.MultilineLambdaLBrace;
+  const auto *Current = State.NextToken;
+  if (!Brace || Current->isNot(TT_LambdaLSquare) || Current->MustBreakBefore)
+    return false;
+  return hasLambdaWrapper(*Current, *Brace->MatchingParen);
+}
+
 // Whether KeepListLineBreaks covers the list opened by Opener: a parameter
 // list of a function declaration, definition or lambda, the arguments of a
 // call, or a braced list.
@@ -727,16 +849,7 @@ findLambdaWithHeaderOnLine(const AnnotatedLine &Line, unsigned FirstIndent,
   if (LBrace->Children.empty())
     return nullptr;
 
-  const FormatToken *Introducer = nullptr;
-  for (const FormatToken *T = LBrace->Previous; T; T = T->Previous) {
-    if (T->is(tok::r_square) && T->MatchingParen &&
-        T->MatchingParen->is(TT_LambdaLSquare)) {
-      Introducer = T->MatchingParen;
-      break;
-    }
-    if (T->closesScope() && T->MatchingParen)
-      T = T->MatchingParen;
-  }
+  const auto *Introducer = getLambdaIntroducer(*LBrace);
   if (!Introducer)
     return nullptr;
   const FormatToken *BeforeIntroducer = Introducer->getPreviousNonComment();
@@ -978,8 +1091,10 @@ bool ContinuationIndenter::canBreak(const LineState &State) {
   const FormatToken &Previous = *Current.Previous;
   const auto &CurrentState = State.Stack.back();
   assert(&Previous == Current.Previous);
-  if (isInLambdaHeaderOnLine(State, Current))
+  if (isInLambdaHeaderOnLine(State, Current) ||
+      startsParenthesizedLambdaArgument(State)) {
     return false;
+  }
   if (isBraceOfLambdaWithHeaderOnLine(State, Current))
     return true;
   if (isInFittingStoredLambdaCaptures(State, Current, Style,
@@ -1099,6 +1214,13 @@ bool ContinuationIndenter::mustBreak(const LineState &State) {
     return true;
   if (mustBreakBeforeMovedMemberAccess(State, Style))
     return true;
+  if (&Current == State.MultilineLambdaLBrace && canBreak(State))
+    return true;
+  if (getMultilineLambdaLBrace(State, Style,
+                               State.Column + Current.SpacesRequiredBefore) &&
+      canBreak(State)) {
+    return true;
+  }
   if (Style.BraceWrapping.BeforeLambdaBody && Current.CanBreakBefore &&
       Current.is(TT_LambdaLBrace) && Previous.isNot(TT_LineComment)) {
     auto LambdaBodyLength = getLengthToMatchingParen(Current, State.Stack);
@@ -1430,6 +1552,11 @@ unsigned ContinuationIndenter::addTokenToState(LineState &State, bool Newline,
     Penalty += addTokenOnNewLine(State, DryRun);
   else
     addTokenOnCurrentLine(State, DryRun, ExtraSpaces);
+
+  // A long header can itself wrap. Remember that the complete lambda did
+  // not fit even if the body would fit next to the last parameter.
+  if (const auto *Brace = getMultilineLambdaLBrace(State, Style, State.Column))
+    State.MultilineLambdaLBrace = Brace;
 
   return moveStateToNextToken(State, DryRun, Newline) + Penalty;
 }
@@ -2462,8 +2589,16 @@ unsigned ContinuationIndenter::moveStateToNextToken(LineState &State,
   }
   if (Current.isOneOf(TT_BinaryOperator, TT_ConditionalExpr) && Newline)
     CurrentState.NestedBlockIndent = State.Column + Current.ColumnWidth + 1;
-  if (Current.isOneOf(TT_LambdaLSquare, TT_LambdaArrow))
+  const bool WrappedLambda =
+      !Newline && startsParenthesizedLambdaArgument(State);
+  if (WrappedLambda) {
+    // LastSpace is the column of the wrapping '('. Use it as the base for
+    // both parameter continuations and the Allman block.
+    CurrentState.Indent = CurrentState.LastSpace;
+    CurrentState.NestedBlockIndent = CurrentState.LastSpace;
+  } else if (Current.isOneOf(TT_LambdaLSquare, TT_LambdaArrow)) {
     CurrentState.LastSpace = State.Column;
+  }
   if (Current.is(TT_RequiresExpression) &&
       Style.RequiresExpressionIndentation == FormatStyle::REI_Keyword) {
     CurrentState.NestedBlockIndent = State.Column;
@@ -2491,10 +2626,14 @@ unsigned ContinuationIndenter::moveStateToNextToken(LineState &State,
                    (Previous->isOneOf(tok::l_paren, tok::comma, tok::colon) &&
                     !Previous->isOneOf(TT_DictLiteral, TT_ObjCMethodExpr)))) {
     CurrentState.NestedBlockInlined =
-        !Newline && hasNestedBlockInlined(Previous, Current, Style);
+        !Newline && !WrappedLambda &&
+        hasNestedBlockInlined(Previous, Current, Style);
   }
 
-  moveStatePastFakeLParens(State, Newline);
+  // A trailing return type can introduce an expression scope at '['.
+  // Align that scope with the wrapper too, so it cannot shift the block.
+  moveStatePastFakeLParens(
+      State, Newline, WrappedLambda ? CurrentState.LastSpace : State.Column);
   moveStatePastScopeCloser(State);
   // Do not use CurrentState here, since the two functions before may change the
   // Stack.
@@ -2547,7 +2686,8 @@ unsigned ContinuationIndenter::moveStateToNextToken(LineState &State,
 }
 
 void ContinuationIndenter::moveStatePastFakeLParens(LineState &State,
-                                                    bool Newline) {
+                                                    bool Newline,
+                                                    unsigned Column) {
   const FormatToken &Current = *State.NextToken;
   if (Current.FakeLParens.empty())
     return;
@@ -2593,8 +2733,8 @@ void ContinuationIndenter::moveStatePastFakeLParens(LineState &State,
         (!Style.isTableGen() ||
          (Previous && Previous->isOneOf(TT_TableGenDAGArgListComma,
                                         TT_TableGenDAGArgListCommaToBreak)))) {
-      NewParenState.Indent = std::max(
-          std::max(State.Column, NewParenState.Indent), CurrentState.LastSpace);
+      NewParenState.Indent = std::max(std::max(Column, NewParenState.Indent),
+                                      CurrentState.LastSpace);
     }
 
     // Special case for generic selection expressions, its comma-separated
@@ -2627,11 +2767,11 @@ void ContinuationIndenter::moveStatePastFakeLParens(LineState &State,
     //   OuterFunction(SomeObject.InnerFunctionCall( // break
     //       ParameterToInnerFunction));
     if (PrecedenceLevel > prec::Unknown)
-      NewParenState.LastSpace = std::max(NewParenState.LastSpace, State.Column);
+      NewParenState.LastSpace = std::max(NewParenState.LastSpace, Column);
     if (PrecedenceLevel != prec::Conditional &&
         Current.isNot(TT_UnaryOperator) &&
         Style.AlignAfterOpenBracket != FormatStyle::BAS_DontAlign) {
-      NewParenState.StartOfFunctionCall = State.Column;
+      NewParenState.StartOfFunctionCall = Column;
     }
 
     // Indent conditional expressions, unless they are chained "else-if"
@@ -2929,6 +3069,14 @@ void ContinuationIndenter::moveStateToNewBlock(LineState &State, bool NewLine) {
                                    /*AvoidBinPacking=*/true, NoLineBreak));
   State.Stack.back().NestedBlockIndent = NestedBlockIndent;
   State.Stack.back().BreakBeforeParameter = true;
+  // With Allman braces a detached opening brace also starts a block. Do
+  // not let formatChildren merge the statement and closing brace onto it.
+  if (NewLine && State.NextToken->Children.size() == 1 &&
+      isEligibleLambdaArgument(*State.NextToken, State, Style)) {
+    State.Stack.back().BreakBeforeClosingBrace = true;
+  }
+  if (State.NextToken == State.MultilineLambdaLBrace)
+    State.MultilineLambdaLBrace = nullptr;
 }
 
 static unsigned getLastLineEndColumn(StringRef Text, unsigned StartColumn,

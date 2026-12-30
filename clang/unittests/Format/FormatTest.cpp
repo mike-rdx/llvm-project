@@ -8160,6 +8160,416 @@ TEST_F(FormatTest, BreakAfterAssignmentAlignsStoredLambdaBody) {
                Staircase, Style);
 }
 
+TEST_F(FormatTest, BreakBeforeMultilineLambdaArgument) {
+  FormatStyle Style = getLLVMStyleWithColumns(120);
+  Style.BreakBeforeBraces = FormatStyle::BS_Allman;
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  Style.AllowShortLambdasOnASingleLine = FormatStyle::SLS_Inline;
+  Style.LambdaHeaderOnStatementLine = FormatStyle::LHSL_IfFitsAlways;
+  Style.BreakAfterAssignment = FormatStyle::BAAS_IfOverLimit;
+  EXPECT_FALSE(Style.BreakBeforeMultilineLambdaArgument);
+
+  const StringRef Packed =
+      "return std::ranges::any_of(\n"
+      "    std::views::values(m_refractors_in_ensembles), "
+      "[refractor_index](const EnsembleRefractors &ensemble_refractors)\n"
+      "    { return ensemble_refractors[refractor_index].has_value(); });";
+  const StringRef Expanded =
+      "return std::ranges::any_of(\n"
+      "    std::views::values(m_refractors_in_ensembles),\n"
+      "    [refractor_index](const EnsembleRefractors &ensemble_refractors)\n"
+      "    {\n"
+      "      return ensemble_refractors[refractor_index].has_value();\n"
+      "    });";
+  verifyFormat(Packed, Style);
+  Style.BreakBeforeMultilineLambdaArgument = true;
+  verifyFormat(Expanded, Packed, Style);
+  verifyFormat(Expanded, Style);
+  Style.KeepListLineBreaks.Arguments = true;
+  verifyFormat(Expanded, Style);
+  verifyFormat(
+      Expanded,
+      "return std::ranges::any_of(\n"
+      "    std::views::values(m_refractors_in_ensembles),\n"
+      "    [refractor_index](const EnsembleRefractors &ensemble_refractors)\n"
+      "    { return ensemble_refractors[refractor_index].has_value(); });",
+      Style);
+
+  // Compact callbacks can share an argument line or use a continuation.
+  verifyFormat("any_of(values, [](int x) { return x > 0; });", Style);
+  verifyFormat("void f()\n"
+               "{\n"
+               "  ASSERTED_CONNECT(\n"
+               "      this, &StageWidget::pseudoHeadersCreatedOnStageChanged, "
+               "this, [this]() { this->reSelectMapPoint(); });\n"
+               "}",
+               Style);
+  verifyFormat("std::sort(\n"
+               "    indexes.begin(), indexes.end(),\n"
+               "    [&line](const int left, const int right) { return "
+               "line.offsets[left] < line.offsets[right]; });",
+               Style);
+  verifyFormat("connect(sender, signal, []() {});", Style);
+  verifyFormat("connect(sender, signal, [this]()\n"
+               "{\n"
+               "  update();\n"
+               "  save();\n"
+               "});",
+               Style);
+  verifyFormat("auto predicate = [](int x)\n"
+               "{\n"
+               "  return x > 0;\n"
+               "};",
+               Style);
+}
+
+TEST_F(FormatTest, MultilineLambdaArgumentWrapping) {
+  FormatStyle Style = getLLVMStyleWithColumns(58);
+  Style.BreakBeforeBraces = FormatStyle::BS_Allman;
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  Style.AllowShortLambdasOnASingleLine = FormatStyle::SLS_Inline;
+  Style.BreakBeforeMultilineLambdaArgument = true;
+
+  // A break inside the parameter list must not allow the last parameter
+  // and a compact body to share a line.
+  verifyFormat("find_matching_item(\n"
+               "    items,\n"
+               "    [](const LongItem &first_item,\n"
+               "       const LongItem &second_item)\n"
+               "    {\n"
+               "      return test();\n"
+               "    });",
+               Style);
+  // Parentheses protecting a macro argument belong to that argument.
+  verifyFormat("FIND_MATCHING_ITEM(\n"
+               "    items,\n"
+               "    ([](const Item &item)\n"
+               "    {\n"
+               "      return item.matches(filter);\n"
+               "    }));",
+               Style);
+  // A following argument can wrap separately.
+  verifyFormat("find_matching_item(\n"
+               "    items,\n"
+               "    [](const Item &item) { return item.matches(filter); },\n"
+               "    more);",
+               Style);
+}
+
+TEST_F(FormatTest, ParenthesizedMultilineLambdaArgument) {
+  FormatStyle Style = getLLVMStyleWithColumns(58);
+  Style.BreakBeforeBraces = FormatStyle::BS_Allman;
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  Style.AllowShortLambdasOnASingleLine = FormatStyle::SLS_Inline;
+  Style.BreakBeforeMultilineLambdaArgument = true;
+  Style.LambdaHeaderOnStatementLine = FormatStyle::LHSL_IfFitsAlways;
+
+  // A wrapper protects capture-list commas in a macro argument. Reformat
+  // the old layout even when preserving breaks between arguments.
+  for (bool Keep : {false, true}) {
+    Style.KeepListLineBreaks.Arguments = Keep;
+    verifyFormat("ASSERTED_CONNECT(\n"
+                 "    sender, signal, receiver,\n"
+                 "    ([this, i](const Item &item)\n"
+                 "    {\n"
+                 "      return item.matches(filter);\n"
+                 "    }));",
+                 "ASSERTED_CONNECT(\n"
+                 "    sender, signal, receiver,\n"
+                 "    (\n"
+                 "        [this, i](const Item &item)\n"
+                 "        {\n"
+                 "          return item.matches(filter);\n"
+                 "        }));",
+                 Style);
+  }
+
+  // Wrapped parameters are indented relative to the argument's '('.
+  verifyFormat("FIND_MATCHING_ITEM(\n"
+               "    items,\n"
+               "    ([this, i](\n"
+               "        const LongItem &first_item,\n"
+               "        const LongItem &second_item)\n"
+               "    {\n"
+               "      return compare(first_item, second_item);\n"
+               "    }));",
+               Style);
+  verifyFormat("process_items(\n"
+               "    ([](const Item &a, const Item &b, int value)\n"
+               "    {\n"
+               "      return test();\n"
+               "    }),\n"
+               "    more);",
+               Style);
+
+  // Preserve a mandatory break, a compact argument and a header that
+  // LambdaHeaderOnStatementLine keeps on the statement line.
+  verifyFormat("MACRO(\n"
+               "    items,\n"
+               "    ( // break\n"
+               "        [](const Item &a, const Item &b, int x)\n"
+               "        {\n"
+               "          return compareItems(a, b, x);\n"
+               "        }));",
+               Style);
+  verifyFormat("CALL(items, ([one, two](int a, int b) { return a < b; }));",
+               Style);
+  verifyFormat("FIND_MATCHING_ITEM(items, ([](const Item &item)\n"
+               "{\n"
+               "  return item.matches(filter);\n"
+               "}));",
+               Style);
+}
+
+TEST_F(FormatTest, MultilineLambdaArgumentTrailingReturnType) {
+  FormatStyle Style = getLLVMStyleWithColumns(58);
+  Style.BreakBeforeBraces = FormatStyle::BS_Allman;
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  Style.AllowShortLambdasOnASingleLine = FormatStyle::SLS_Inline;
+  Style.BreakBeforeMultilineLambdaArgument = true;
+  Style.LambdaHeaderOnStatementLine = FormatStyle::LHSL_IfFitsAlways;
+  Style.UseTab = FormatStyle::UT_Always;
+  Style.IndentWidth = Style.TabWidth = 4;
+
+  // A trailing return type creates an extra expression scope. The wrapper
+  // is still the base column, with no extra space after the indentation.
+  verifyFormat("ASSERTED_CONNECT(\n"
+               "\tsender, signal, receiver,\n"
+               "\t([this, i](const Item &item) -> bool\n"
+               "\t{\n"
+               "\t\treturn item.matches(filter);\n"
+               "\t}));",
+               Style);
+  verifyFormat("ASSERTED_CONNECT(\n"
+               "\tsender, signal, receiver,\n"
+               "\t([this, i](const Item &item)\n"
+               "\t\t-> std::optional<VeryLongItemResultType>\n"
+               "\t{\n"
+               "\t\treturn item.matches(filter);\n"
+               "\t}));",
+               Style);
+
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_Align;
+  Style.UseTab = FormatStyle::UT_Never;
+  Style.IndentWidth = 2;
+  verifyFormat("ASSERTED_CONNECT(sender, signal, receiver,\n"
+               "                 ([this, i](const Item &item) -> bool\n"
+               "                 {\n"
+               "                   return item.matches(filter);\n"
+               "                 }));",
+               Style);
+}
+
+TEST_F(FormatTest, MultilineLambdaArgumentMultipleStatements) {
+  FormatStyle Style = getLLVMStyleWithColumns(58);
+  Style.BreakBeforeBraces = FormatStyle::BS_Allman;
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  Style.AllowShortLambdasOnASingleLine = FormatStyle::SLS_Inline;
+  Style.BreakBeforeMultilineLambdaArgument = true;
+  Style.LambdaHeaderOnStatementLine = FormatStyle::LHSL_IfFitsAlways;
+
+  for (bool Keep : {false, true}) {
+    Style.KeepListLineBreaks.Arguments = Keep;
+    verifyFormat("ASSERTED_CONNECT(\n"
+                 "    sender, signal, receiver,\n"
+                 "    ([this, i](const Item &item)\n"
+                 "    {\n"
+                 "      log(item);\n"
+                 "      update(item);\n"
+                 "    }));",
+                 "ASSERTED_CONNECT(\n"
+                 "    sender, signal, receiver,\n"
+                 "    (\n"
+                 "        [this, i](const Item &item)\n"
+                 "        {\n"
+                 "          log(item);\n"
+                 "          update(item);\n"
+                 "        }));",
+                 Style);
+  }
+  verifyFormat("ASSERTED_CONNECT(\n"
+               "    sender, signal, receiver,\n"
+               "    ([this, i](\n"
+               "        const LongItem &first_item,\n"
+               "        const LongItem &second_item) -> bool\n"
+               "    {\n"
+               "      log(first_item);\n"
+               "      return compare(first_item, second_item);\n"
+               "    }));",
+               Style);
+  // A header that fits on the statement line still takes precedence.
+  verifyFormat("fn(a, ([this, i]\n"
+               "{\n"
+               "  log();\n"
+               "  save();\n"
+               "}));",
+               Style);
+
+  // The call's own parentheses and immediately invoked lambdas are not
+  // wrappers around a lambda argument.
+  FormatStyle Off = Style;
+  Off.BreakBeforeMultilineLambdaArgument = false;
+  for (StringRef Code : {
+           "outer(items, inner([](const Item &item) { log(item); "
+           "update(item); }));",
+           "outer(items, ([this, i](const Item &item) { log(item); "
+           "update(item); })(value));",
+       }) {
+    EXPECT_EQ(format(Code, Off), format(Code, Style)) << Code;
+  }
+}
+
+TEST_F(FormatTest, MultilineLambdaArgumentColumnLimit) {
+  FormatStyle Style = getLLVMStyleWithColumns(59);
+  Style.BreakBeforeBraces = FormatStyle::BS_Allman;
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  Style.AllowShortLambdasOnASingleLine = FormatStyle::SLS_Inline;
+  Style.BreakBeforeMultilineLambdaArgument = true;
+
+  // The closing ");" fits exactly. One fewer column requires a full block.
+  const StringRef Compact =
+      "find_matching_item(\n"
+      "    items,\n"
+      "    [](const Item &item) { return item.matches(filter); });";
+  verifyFormat(Compact, Style);
+  Style.ColumnLimit = 58;
+  verifyFormat("find_matching_item(\n"
+               "    items,\n"
+               "    [](const Item &item)\n"
+               "    {\n"
+               "      return item.matches(filter);\n"
+               "    });",
+               Compact, Style);
+
+  // An assignment break moves the call one continuation indent deeper.
+  Style.BreakAfterAssignment = FormatStyle::BAAS_IfOverLimit;
+  Style.ColumnLimit = 60;
+  verifyFormat("const auto matching_item =\n"
+               "    find_matching_item(\n"
+               "        items,\n"
+               "        [](const Item &item)\n"
+               "        {\n"
+               "          return item.matches(filter);\n"
+               "        });",
+               Style);
+  Style.ColumnLimit = 0;
+  const auto Unlimited = format(Compact, Style);
+  Style.BreakBeforeMultilineLambdaArgument = false;
+  EXPECT_EQ(Unlimited, format(Compact, Style));
+}
+
+TEST_F(FormatTest, MultilineLambdaArgumentComments) {
+  FormatStyle Style = getLLVMStyleWithColumns(56);
+  Style.BreakBeforeBraces = FormatStyle::BS_Allman;
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  Style.AllowShortLambdasOnASingleLine = FormatStyle::SLS_Inline;
+  Style.BreakBeforeMultilineLambdaArgument = true;
+  Style.LambdaHeaderOnStatementLine = FormatStyle::LHSL_IfFitsAlways;
+
+  verifyFormat("compare(\n"
+               "    items, // predicate\n"
+               "    [](const Item &a, const Item &b, int value)\n"
+               "    {\n"
+               "      return compareItems(a, b, value);\n"
+               "    });",
+               Style);
+  verifyFormat("compare(\n"
+               "    items, /* predicate */\n"
+               "    [](const Item &a, const Item &b, int value)\n"
+               "    {\n"
+               "      return compareItems(a, b, value);\n"
+               "    });",
+               Style);
+  verifyFormat("MACRO(\n"
+               "    items,\n"
+               "    (/* predicate */\n"
+               "     [](const Item &a, const Item &b, int value)\n"
+               "     {\n"
+               "       return compareItems(a, b, value);\n"
+               "     }));",
+               Style);
+
+  // The text fits by width, but the header cannot be joined.
+  verifyFormat("any_of(\n"
+               "    values,\n"
+               "    [x]( // comment\n"
+               "        int y)\n"
+               "    {\n"
+               "      return x == y;\n"
+               "    });",
+               Style);
+  verifyFormat("compare(\n"
+               "    items,\n"
+               "    [](int x, /* a\n"
+               "              b */\n"
+               "       int y)\n"
+               "    {\n"
+               "      return x < y;\n"
+               "    });",
+               "compare(items, [](int x, /* a\n"
+               "                         b */ int y) { return x < y; });",
+               Style);
+}
+
+TEST_F(FormatTest, FirstMultilineLambdaArgument) {
+  FormatStyle Style = getLLVMStyleWithColumns(56);
+  Style.BreakBeforeBraces = FormatStyle::BS_Allman;
+  Style.AllowShortLambdasOnASingleLine = FormatStyle::SLS_Inline;
+  Style.BreakBeforeMultilineLambdaArgument = true;
+  Style.LambdaHeaderOnStatementLine = FormatStyle::LHSL_IfFitsAlways;
+
+  for (auto Align : {FormatStyle::BAS_AlwaysBreak, FormatStyle::BAS_Align,
+                     FormatStyle::BAS_DontAlign}) {
+    Style.AlignAfterOpenBracket = Align;
+    verifyFormat("process_items(\n"
+                 "    [](const Item &a, const Item &b, int value)\n"
+                 "    {\n"
+                 "      return test();\n"
+                 "    });",
+                 Style);
+    verifyFormat("process_items(\n"
+                 "    [](const Item &a, const Item &b, int value)\n"
+                 "    {\n"
+                 "      return test();\n"
+                 "    },\n"
+                 "    extra);",
+                 Style);
+    // If the header fits on the statement line, keep it there.
+    verifyFormat("process_items([](const Item &item)\n"
+                 "{\n"
+                 "  return item.matches(filter);\n"
+                 "});",
+                 Style);
+    verifyFormat("run([](int x) { return x; });", Style);
+  }
+}
+
+TEST_F(FormatTest, MultilineLambdaArgumentScope) {
+  FormatStyle Style = getLLVMStyleWithColumns(56);
+  Style.BreakBeforeBraces = FormatStyle::BS_Allman;
+  Style.AlignAfterOpenBracket = FormatStyle::BAS_AlwaysBreak;
+  Style.AllowShortLambdasOnASingleLine = FormatStyle::SLS_Inline;
+  FormatStyle Enabled = Style;
+  Enabled.BreakBeforeMultilineLambdaArgument = true;
+
+  // A comma or closing parenthesis after the body is not enough to
+  // identify a lambda as a call argument.
+  for (StringRef Code : {
+           "auto t = Tuple{items, [](const Item &item) { return "
+           "item.matches(filter); }, more};",
+           "auto t = Tuple{items, [](const Item &item) { return "
+           "item.matches(filter); }};",
+           "void f(Pred p = [](const Item &item) { return "
+           "item.matches(filter); });",
+           "return (prepare(), [](const Item &item) { return "
+           "item.matches(filter); });",
+           "run(items, ([](const Item &item) { return "
+           "item.matches(filter); })(value));",
+       }) {
+    EXPECT_EQ(format(Code, Style), format(Code, Enabled)) << Code;
+  }
+}
+
 TEST_F(FormatTest, LambdaHeaderOnStatementLine) {
   FormatStyle Style = getLLVMStyleWithColumns(60);
   Style.BreakBeforeBraces = FormatStyle::BS_Custom;

@@ -3536,6 +3536,30 @@ the configuration (without a prefix: ``Auto``).
 
 
 
+.. _BreakBeforeMultilineLambdaArgument:
+
+**BreakBeforeMultilineLambdaArgument** (``Boolean``) :versionbadge:`clang-format 21` :ref:`¶ <BreakBeforeMultilineLambdaArgument>`
+  Give a short C++ lambda argument its own line if it does not fit at
+  its current position in a call. If the lambda still does not fit or
+  its header requires a line break, put the braces and body on separate
+  lines. A header kept on the statement line by
+  ``LambdaHeaderOnStatementLine`` takes precedence. When parentheses enclose
+  a multiline lambda argument, keep the opening parenthesis with the capture
+  list and align the block with it, even for multiple statements.
+
+  Requires a nonzero ``ColumnLimit``, ``BraceWrapping.BeforeLambdaBody``
+  and ``AllowShortLambdasOnASingleLine: Inline``. Other short lambda modes
+  (including ``All``), empty bodies and preprocessor directives are
+  unaffected. Use ``false`` (the default) to disable this rule.
+
+  .. code-block:: c++
+
+    call(values,
+         [](const Item &item)
+         {
+           return item.matches();
+         });
+
 .. _BreakBeforeSingleArgumentCall:
 
 **BreakBeforeSingleArgumentCall** (``SingleArgumentCallBreakStyle``) :versionbadge:`clang-format 21` :ref:`¶ <BreakBeforeSingleArgumentCall>`

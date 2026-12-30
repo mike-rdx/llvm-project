@@ -2354,6 +2354,28 @@ struct FormatStyle {
   /// \version 16
   BreakBeforeInlineASMColonStyle BreakBeforeInlineASMColon;
 
+  /// Give a short C++ lambda argument its own line if it does not fit at
+  /// its current position in a call. If the lambda still does not fit or
+  /// its header requires a line break, put the braces and body on separate
+  /// lines. A header kept on the statement line by
+  /// ``LambdaHeaderOnStatementLine`` takes precedence. When parentheses enclose
+  /// a multiline lambda argument, keep the opening parenthesis with the capture
+  /// list and align the block with it, even for multiple statements.
+  ///
+  /// Requires a nonzero ``ColumnLimit``, ``BraceWrapping.BeforeLambdaBody``
+  /// and ``AllowShortLambdasOnASingleLine: Inline``. Other short lambda modes
+  /// (including ``All``), empty bodies and preprocessor directives are
+  /// unaffected. Use ``false`` (the default) to disable this rule.
+  /// \code
+  ///    call(values,
+  ///         [](const Item &item)
+  ///         {
+  ///           return item.matches();
+  ///         });
+  /// \endcode
+  /// \version 21
+  bool BreakBeforeMultilineLambdaArgument;
+
   /// Different ways to break before a call that is the only argument of
   /// another call.
   enum SingleArgumentCallBreakStyle : int8_t {
@@ -5719,6 +5741,8 @@ struct FormatStyle {
            BreakBeforeBraces == R.BreakBeforeBraces &&
            BreakBeforeConceptDeclarations == R.BreakBeforeConceptDeclarations &&
            BreakBeforeInlineASMColon == R.BreakBeforeInlineASMColon &&
+           BreakBeforeMultilineLambdaArgument ==
+               R.BreakBeforeMultilineLambdaArgument &&
            BreakBeforeSingleArgumentCall == R.BreakBeforeSingleArgumentCall &&
            BreakBeforeTemplateCloser == R.BreakBeforeTemplateCloser &&
            BreakBeforeTernaryOperators == R.BreakBeforeTernaryOperators &&

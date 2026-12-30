@@ -1,7 +1,7 @@
 # rdx clang-format
 
 This fork of [llvm/llvm-project](https://github.com/llvm/llvm-project) carries a modified
-clang-format for the rdx code base. It adds nine style options that the rdx coding rules need and
+clang-format for the rdx code base. It adds ten style options that the rdx coding rules need and
 that upstream clang-format does not have, plus one backported upstream change, which the fork
 extends with a `WithoutName` sub-option and lambda return types.
 
@@ -179,6 +179,53 @@ on a continuation line, it stays on one line. Line breaks inside it are penalize
 folded into `{ ...; }` on the next line nor split inside its capture list.
 
 The option requires `BraceWrapping.BeforeLambdaBody: true`.
+
+### BreakBeforeMultilineLambdaArgument
+
+```yaml
+BreakBeforeMultilineLambdaArgument: false  # default
+BreakBeforeMultilineLambdaArgument: true
+```
+
+With `AllowShortLambdasOnASingleLine: Inline`, a nonzero column limit and
+`BraceWrapping.BeforeLambdaBody` (including Allman), a short C++ lambda can share
+a line with earlier arguments if the entire lambda fits. Otherwise the formatter
+tries the lambda on its own argument line. If it still does not fit, the braces
+and statement each get a separate line. The fit check includes indentation and
+the closing punctuation that has to stay on the line. It also accounts for
+mandatory breaks inside the header, such as a line comment between parameters.
+The same rule applies to the first or only argument and to arguments preceded
+by comments.
+
+```cpp
+// false
+return std::ranges::any_of(
+    std::views::values(m_refractors_in_ensembles), [refractor_index](const EnsembleRefractors &ensemble_refractors)
+    { return ensemble_refractors[refractor_index].has_value(); });
+
+// true
+return std::ranges::any_of(
+    std::views::values(m_refractors_in_ensembles),
+    [refractor_index](const EnsembleRefractors &ensemble_refractors)
+    {
+        return ensemble_refractors[refractor_index].has_value();
+    });
+```
+
+When parentheses enclose the entire lambda argument, as in a macro that
+needs to protect a capture-list comma, the opening parenthesis stays with
+the capture list. A wrapped argument starts with `([this, i]`, and the Allman
+braces align with the opening parenthesis. This alignment also applies to
+lambdas with an explicit return type or multiple statements. A comment between
+`(` and `[` can still force a line break.
+
+This works with or without `KeepListLineBreaks.Arguments`. The existing
+`LambdaHeaderOnStatementLine` exception still takes precedence when it keeps
+a complete header on the statement line. Stored lambdas, empty bodies,
+unparenthesized multi-statement lambdas and preprocessor directives retain
+their existing rules.
+This option leaves other short lambda modes (including `All`), initializer
+lists, default parameters and comma expressions alone.
 
 ### KeepBinaryOperatorLineBreaks
 
@@ -524,7 +571,7 @@ cmake --build build-codex --config Release --target clang-format FormatTests
 
 ## Tests
 
-All 1,234 `FormatTests` pass. The new options are covered by these tests in
+The new options are covered by these tests in
 `clang/unittests/Format/FormatTest.cpp`:
 
 | Test | Covers |
@@ -541,6 +588,10 @@ All 1,234 `FormatTests` pass. The new options are covered by these tests in
 | `KeepSpaceBeforeFunctionDeclarationParens` | default `false` normalizes; `true` keeps the spacing of declarations, definitions, constructors, destructors and operators, not of calls and lambdas; explicit specializations (also a member definition) vs. a call with template arguments; unnamed user-defined parameter types with `void`, `virtual`, `const`, `->`, `override`, `= 0`, `= default`, vs. calls, direct initialization and the ambiguous `Event make (Event);`; attributes (`[[deprecated(...)]]`, `__declspec(...)`, `[[nodiscard]] virtual`, `inline virtual`), spaced and unspaced, vs. a variable with an attribute; `SpaceBeforeParens: Always` still applies to calls and lambdas |
 | `BreakAfterFunctionDeclarationOpenParen` | default `Never`; `IfOverLimit` breaks after `(` in a declaration, a constructor with an initializer, a definition and an operator; a `//` comment inside the parameters; a lambda body in a default argument (wrapped, with a comment, on one line; the function body not counted); unaffected: fitting declarations, `()`, `(void)`, a trailing comment, a requires clause, several variables, a `#pragma`; a trailing return type stays with `)` when the rest fits |
 | `BreakBeforeSingleArgumentCall` | default `Never`; `IfOverLimit` breaks after the outer `(` for a member call, a call with template arguments, a chain, nested calls (staircase), a `//` comment inside the arguments; unaffected: a call that fits, an expression or several arguments, `new`, a long string literal the break would push over the limit, a multi-line lambda body, a `#pragma` |
+| `BreakBeforeMultilineLambdaArgument`, `MultilineLambdaArgumentWrapping`, `MultilineLambdaArgumentColumnLimit` | compact callbacks, wrapped headers and macro arguments, assignment indentation, exact fit, overflow and unlimited width |
+| `ParenthesizedMultilineLambdaArgument` | macro parentheses, wrapped parameters, comments and compact arguments |
+| `MultilineLambdaArgumentTrailingReturnType`, `MultilineLambdaArgumentMultipleStatements` | explicit and wrapped return types, tabs, multi-statement callbacks and wrapper scope |
+| `MultilineLambdaArgumentComments`, `FirstMultilineLambdaArgument`, `MultilineLambdaArgumentScope` | comments before and inside headers, first and only arguments, statement-line precedence and non-call expressions |
 | `BreakAroundMemberAccess` | default `Before`; `After` wraps dot, arrow, and mixed chains; covers nested calls, field access, comments, short chains, and trailing return arrows |
 | `BreakAroundMemberAccessKeepsRequiredBreaks`, `BreakAroundMemberAccessKeepsChainIndent` | breaks required by block or line comments and preserved blank lines; indentation of short chain prefixes and wrapped member-call arguments |
 | `AccessSpecifierMacros` | default empty breaks the specifier apart; with the macro: `private` and `protected` specifiers on a line of their own, offset, no space before `:`, empty line before (`Always`) or not (`Never`); `public slots:` unchanged; the macro not followed by a colon |
@@ -656,6 +707,10 @@ Measured on the C++ files of the main rdx solution with the rdx configuration:
 
 ## Known limitations
 
+- With `BreakBeforeMultilineLambdaArgument`, a multiline lambda argument inside
+  another lambda's capture initializer or default parameter can cause the
+  formatter to forget the outer break. The outer body may then stay compact
+  beside the last parameter even though its header spans several lines.
 - A lambda capture list that doesn't fit on a line by itself wraps inside the brackets.
 - `BreakBeforeSingleArgumentCall` checks for over-long lines one continuation indent deep. With an
   unbreakable part in a call nested deeper inside the inner call, the forced break can still
